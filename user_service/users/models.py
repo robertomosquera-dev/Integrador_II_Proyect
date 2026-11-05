@@ -3,7 +3,7 @@ from uuid import UUID, uuid7
 
 from database import Base
 from enum import Enum
-from sqlalchemy import String, DateTime, Uuid, Enum as SQLEnum, func
+from sqlalchemy import String, DateTime, Uuid, Enum as SQLEnum, func, UniqueConstraint
 from sqlalchemy.orm import Mapped,mapped_column
 
 class UserStatus(Enum):
@@ -19,6 +19,11 @@ class DocumentType(Enum):
 class UserEntity(Base):
 
     __tablename__ = "users"
+
+    __table_args__ = (
+        UniqueConstraint('document',name='uq_users_document'),
+        UniqueConstraint('mac_address',name='uq_users_mac_address'),
+    )
 
     id:Mapped[UUID] = mapped_column(
         Uuid,
@@ -36,7 +41,7 @@ class UserEntity(Base):
         nullable=False
     )
 
-    document:Mapped[str] = mapped_column(String(10),nullable=False)
+    document:Mapped[str] = mapped_column(String(10),nullable=False,unique=True)
 
     email:Mapped[str] = mapped_column(String(100),nullable=False,unique=True)
 
@@ -47,7 +52,7 @@ class UserEntity(Base):
 
     phone:Mapped[str] = mapped_column(String(20))
 
-    mac_address:Mapped[str] = mapped_column(String(50),nullable=False)
+    mac_address:Mapped[str] = mapped_column(String(50),nullable=False,unique=True)
 
     status:Mapped[UserStatus] = mapped_column(
         SQLEnum(UserStatus,name='user_status'),

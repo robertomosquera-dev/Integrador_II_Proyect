@@ -11,6 +11,8 @@ def valid_user_data():
         "phone": "999999999",
         "mac_address": "device_01",
         "password": "ClaveDePrueba123!",
+        "document_type": "dni",
+        "document": "12345678",
     }
 
 def test_user_request_accepts_valid_data():

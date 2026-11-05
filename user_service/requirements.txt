@@ -1,0 +1,6 @@
+fastapi[standard]
+pydantic
+SQLAlchemy
+psycopg[binary]
+PyJWT
+python-dotenv

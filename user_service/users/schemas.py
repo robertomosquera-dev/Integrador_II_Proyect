@@ -1,7 +1,7 @@
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel, Field, EmailStr, field_validator, ConfigDict
-from .models import UserStatus
+from .models import UserStatus,DocumentType
 
 class RequestSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -12,7 +12,10 @@ class UserBase(RequestSchema):
     email:EmailStr
     phone:str = Field(min_length=1,max_length=20)
     mac_address:str = Field(min_length=1,max_length=50)
-    @field_validator('email','phone','mac_address','surnames','names',mode='before')
+    document_type:DocumentType = Field(default=DocumentType.DNI)
+    document:str = Field(min_length=1,max_length=10)
+
+    @field_validator('email','phone','mac_address','surnames','names','document',mode='before')
     @classmethod
     def normalize_text(cls,value:str) -> str:
         if isinstance(value,str):

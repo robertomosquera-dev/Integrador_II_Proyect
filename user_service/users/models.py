@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID, uuid7
+
 from database import Base
 from enum import Enum
 from sqlalchemy import String, DateTime, Uuid, Enum as SQLEnum, func
@@ -10,6 +11,10 @@ class UserStatus(Enum):
     INACTIVE = 'inactive'
     SUSPENDED = 'suspended'
     BLOCKED = 'blocked'
+
+class DocumentType(Enum):
+    PASSPORT = 'passport'
+    DNI = 'dni'
 
 class UserEntity(Base):
 
@@ -25,9 +30,20 @@ class UserEntity(Base):
 
     surnames:Mapped[str] = mapped_column(String(50),nullable=False)
 
+    document_type:Mapped[DocumentType] = mapped_column(
+        SQLEnum(DocumentType,name='document_type'),
+        default=DocumentType.DNI,
+        nullable=False
+    )
+
+    document:Mapped[str] = mapped_column(String(10),nullable=False)
+
     email:Mapped[str] = mapped_column(String(100),nullable=False,unique=True)
 
-    password:Mapped[str] = mapped_column(String(50),nullable=False)
+    password_hash: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
 
     phone:Mapped[str] = mapped_column(String(20))
 
@@ -41,10 +57,12 @@ class UserEntity(Base):
     created_at:Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+        nullable=False
     )
 
     updated_at:Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
+        nullable=False
     )

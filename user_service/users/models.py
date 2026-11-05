@@ -1,0 +1,50 @@
+from datetime import datetime
+from uuid import UUID, uuid7
+from database import Base
+from enum import Enum
+from sqlalchemy import String, DateTime, Uuid, Enum as SQLEnum, func
+from sqlalchemy.orm import Mapped,mapped_column
+
+class UserStatus(Enum):
+    ACTIVE = 'active'
+    INACTIVE = 'inactive'
+    SUSPENDED = 'suspended'
+    BLOCKED = 'blocked'
+
+class UserEntity(Base):
+
+    __tablename__ = "users"
+
+    id:Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid7
+    )
+
+    names:Mapped[str] = mapped_column(String(50),nullable=False)
+
+    surnames:Mapped[str] = mapped_column(String(50),nullable=False)
+
+    email:Mapped[str] = mapped_column(String(100),nullable=False,unique=True)
+
+    password:Mapped[str] = mapped_column(String(50),nullable=False)
+
+    phone:Mapped[str] = mapped_column(String(20))
+
+    mac_address:Mapped[str] = mapped_column(String(50),nullable=False)
+
+    status:Mapped[UserStatus] = mapped_column(
+        SQLEnum(UserStatus,name='user_status'),
+        default=UserStatus.ACTIVE
+    )
+
+    created_at:Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    updated_at:Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )

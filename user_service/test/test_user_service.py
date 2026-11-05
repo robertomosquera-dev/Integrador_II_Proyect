@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import Mock
 
 from users.models import UserStatus
 from users.schemas import UserRequest, UserResponse
@@ -23,6 +24,27 @@ def test_new_user_is_active(user_service: UserService):
     user = create_user(user_service)
 
     assert user.status == UserStatus.ACTIVE
+
+
+def test_save_user_passes_permission_names(user_service: UserService):
+    user_service.permission_service.assign_to_user = Mock()
+    request = UserRequest(
+        names="Roberto Alonso",
+        surnames="Mosquera Perales",
+        email="roberto@example.com",
+        password="ClaveDePrueba123!",
+        phone="999999999",
+        mac_address="device_01",
+        document="77533368",
+        permissions=["users.read", "users.write"],
+    )
+
+    saved_user = user_service.save_user(request)
+
+    user_service.permission_service.assign_to_user.assert_called_once_with(
+        user_id=saved_user.id,
+        permission_names=request.permissions,
+    )
 
 
 def test_suspend_active_user(user_service: UserService):

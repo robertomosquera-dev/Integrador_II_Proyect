@@ -4,20 +4,29 @@ from .repository import UserRepository
 from .schemas import UserRequest, UserResponse, UserUpdate
 from common.mapping import update_attributes
 from .states import validate_status_transition
+from permissions.service import PermissionService
 
 class UserService:
-    def __init__(self,repository: UserRepository):
+    def __init__(
+            self,
+            repository: UserRepository,
+            permission_service: PermissionService):
         self.repository = repository
+        self.permission_service = permission_service
 
     def save_user(
             self,
             user: UserRequest
     ) -> UserResponse:
         entity = UserEntity(
-            **user.model_dump(exclude={"password"}),
+            **user.model_dump(exclude={"password", "permissions"}),
             password_hash=user.password
         )
         saved_user = self.repository.save(entity)
+        self.permission_service.assign_to_user(
+            user_id=entity.id,
+            permission_names=user.permissions
+        )
         return UserResponse.model_validate(saved_user)
 
     def get_user_by_id(

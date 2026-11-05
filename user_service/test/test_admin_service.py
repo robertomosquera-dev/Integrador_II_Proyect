@@ -1,4 +1,5 @@
 from uuid import uuid7
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -28,6 +29,24 @@ def test_save_and_get_admin_by_id(admin_service: AdminService, db_session: Sessi
     assert saved_admin == admin
     assert saved_admin.status == AdminStatus.ACTIVE
     assert entity.password_hash == "ClaveDePrueba123!"
+
+
+def test_save_admin_passes_permission_names(admin_service: AdminService):
+    admin_service.permissions_service.assign_to_admin = Mock()
+    request = AdminRequest(
+        names="Roberto Alonso",
+        surnames="Mosquera Perales",
+        email=f"admin-{uuid7()}@example.com",
+        password="ClaveDePrueba123!",
+        permissions=["admins.read", "admins.write"],
+    )
+
+    saved_admin = admin_service.save_admin(request)
+
+    admin_service.permissions_service.assign_to_admin.assert_called_once_with(
+        admin_id=saved_admin.id,
+        permission_names=request.permissions,
+    )
 
 
 def test_get_missing_admin(admin_service: AdminService):

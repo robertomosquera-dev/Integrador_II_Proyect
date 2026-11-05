@@ -1,7 +1,9 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
+from uuid import UUID
 from .models import PermissionEntity
+from users.models import UserPermissionEntity
+from admins.models import AdminPermissionEntity
 
 class PermissionRepository:
     def __init__(self, session: Session):
@@ -15,3 +17,28 @@ class PermissionRepository:
         statement = (select(PermissionEntity).where(PermissionEntity.name.in_(names)))
         result = self.session.execute(statement).scalars().all()
         return list(result)
+
+    def assign_to_admin(
+            self,
+            admin_id: UUID,
+            permission_id: UUID,
+    ) -> None:
+        assignment = AdminPermissionEntity(
+            admin_id=admin_id,
+            permission_id=permission_id,
+        )
+
+        self.session.add(assignment)
+        self.session.flush()
+
+    def assign_to_user(
+            self,
+            user_id: UUID,
+            permission_id: UUID,
+    ) -> None:
+        assignment = UserPermissionEntity(
+            user_id=user_id,
+            permission_id=permission_id,
+        )
+        self.session.add(assignment)
+        self.session.flush()

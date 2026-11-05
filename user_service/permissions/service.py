@@ -1,4 +1,5 @@
-from .models import PermissionEntity
+from uuid import UUID
+from .models import PermissionEntity,PermissionTarget
 from .repository import PermissionRepository
 
 
@@ -12,6 +13,57 @@ class PermissionService:
             raise ValueError("El permiso no existe")
         return entity
 
-    def get_all(self,names:list[str]) -> list[PermissionEntity]:
-        entities = self.repository.find_by_names(names)
+    def get_all(self, names: list[str]) -> list[PermissionEntity]:
+        unique_names = set(names)
+        if not unique_names:
+            return []
+        entities = self.repository.find_by_names(list(unique_names))
+        if len(entities) != len(unique_names):
+            raise ValueError("Uno o más permisos no existen")
         return entities
+
+    def _get_permissions_for_target(
+            self,
+            permission_names: list[str],
+            target: PermissionTarget,
+    ) -> list[PermissionEntity]:
+        permissions = self.get_all(list(set(permission_names)))
+        for permission in permissions:
+            if permission.target != target:
+                raise ValueError(
+                    f"El permiso {permission.name} "
+                    f"no corresponde a {target.value}"
+                )
+        return permissions
+
+    def assign_to_admin(
+            self,
+            admin_id: UUID,
+            permission_names: list[str],
+    ) -> None:
+        permissions = self._get_permissions_for_target(
+            permission_names,
+            PermissionTarget.ADMIN,
+        )
+
+        for permission in permissions:
+            self.repository.assign_to_admin(
+                admin_id=admin_id,
+                permission_id=permission.id,
+            )
+
+    def assign_to_user(
+            self,
+            user_id: UUID,
+            permission_names: list[str],
+    ) -> None:
+        permissions = self._get_permissions_for_target(
+            permission_names,
+            PermissionTarget.USER,
+        )
+
+        for permission in permissions:
+            self.repository.assign_to_user(
+                user_id=user_id,
+                permission_id=permission.id,
+            )

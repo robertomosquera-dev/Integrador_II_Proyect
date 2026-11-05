@@ -10,6 +10,8 @@ from users.service import UserService
 from users.repository import UserRepository
 from admins.service import AdminService
 from admins.repository import AdminRepository
+from permissions.service import PermissionService
+from permissions.repository import PermissionRepository
 
 @pytest.fixture(scope="session")
 def test_engine():
@@ -41,8 +43,21 @@ def user_repository(db_session: Session) -> UserRepository:
 
 
 @pytest.fixture
-def user_service(user_repository: UserRepository) -> UserService:
-    return UserService(user_repository)
+def permission_repository(db_session: Session) -> PermissionRepository:
+    return PermissionRepository(db_session)
+
+
+@pytest.fixture
+def permission_service(permission_repository: PermissionRepository) -> PermissionService:
+    return PermissionService(permission_repository)
+
+
+@pytest.fixture
+def user_service(
+    user_repository: UserRepository,
+    permission_service: PermissionService,
+) -> UserService:
+    return UserService(user_repository, permission_service)
 
 
 @pytest.fixture
@@ -51,5 +66,8 @@ def admin_repository(db_session: Session) -> AdminRepository:
 
 
 @pytest.fixture
-def admin_service(admin_repository: AdminRepository) -> AdminService:
-    return AdminService(admin_repository)
+def admin_service(
+    admin_repository: AdminRepository,
+    permission_service: PermissionService,
+) -> AdminService:
+    return AdminService(admin_repository, permission_service)

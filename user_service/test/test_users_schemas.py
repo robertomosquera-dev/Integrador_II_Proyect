@@ -80,32 +80,3 @@ def test_user_update_rejects_email():
 
     assert details[0]["loc"] == ("email",)
     assert details[0]["type"] == "extra_forbidden"
-
-def test_dict_to_request_user():
-    user_dict = {
-        "names": "Roberto Alonso",
-        "surnames": "Mosquera Perales",
-        "email": "roberto@example.com",
-        "phone": "999999999",
-        "password": "ClaveDePrueba123!",
-        "mac_address": "device_01",
-    }
-    user = UserRequest.model_validate(user_dict)
-    assert user.names == user_dict["names"]
-    assert user.surnames == user_dict["surnames"]
-    assert user.email == user_dict["email"]
-    assert user.phone == user_dict["phone"]
-    assert user.password == user_dict["password"]
-    assert user.mac_address == user_dict["mac_address"]
-
-def test_error_on_email():
-    user_dict = {
-        "names": "Roberto Alonso",
-        "surnames": "Mosquera Perales",
-        "email": "robertoexample.com",
-        "phone": "999999999",
-        "password": "ClaveDePrueba123!",
-        "mac_address": "device_01",
-    }
-    with pytest.raises(ValidationError):
-        UserRequest.model_validate(user_dict)

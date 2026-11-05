@@ -4,3 +4,4 @@ SQLAlchemy
 psycopg[binary]
 PyJWT
 python-dotenv
+pytest

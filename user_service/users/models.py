@@ -3,7 +3,15 @@ from uuid import UUID, uuid7
 
 from database import Base
 from enum import Enum
-from sqlalchemy import String, DateTime, Uuid, Enum as SQLEnum, func, UniqueConstraint
+from sqlalchemy import (
+    String,
+    DateTime,
+    Uuid,
+    Enum as SQLEnum,
+    func,
+    UniqueConstraint,
+    ForeignKey, CheckConstraint
+)
 from sqlalchemy.orm import Mapped,mapped_column
 
 class UserStatus(Enum):
@@ -71,4 +79,19 @@ class UserEntity(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False
+    )
+
+class UserPermissionEntity(Base):
+    __tablename__ = "user_permissions"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id"),
+        primary_key=True,
+    )
+
+    permission_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("permissions.id"),
+        primary_key=True,
     )

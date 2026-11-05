@@ -9,6 +9,8 @@ from pydantic import (
     field_validator,
 )
 
+from .models import AdminStatus
+
 
 class RequestSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -29,6 +31,7 @@ class AdminBase(RequestSchema):
 
 
 class AdminRequest(AdminBase):
+    status: AdminStatus = AdminStatus.ACTIVE
     password: str = Field(
         min_length=5,
         max_length=50,
@@ -39,6 +42,7 @@ class AdminRequest(AdminBase):
 class AdminUpdate(RequestSchema):
     names: str = Field(min_length=1, max_length=50)
     surnames: str = Field(min_length=1, max_length=50)
+    status: AdminStatus | None = None
 
     @field_validator("names", "surnames", mode="before")
     @classmethod
@@ -53,5 +57,6 @@ class AdminResponse(AdminBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    status: AdminStatus
     created_at: datetime
     updated_at: datetime

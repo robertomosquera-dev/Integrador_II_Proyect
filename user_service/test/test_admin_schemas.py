@@ -5,6 +5,7 @@ from uuid import uuid7
 import pytest
 from pydantic import ValidationError
 
+from admins.models import AdminStatus
 from admins.schemas import AdminRequest, AdminResponse, AdminUpdate
 
 
@@ -37,6 +38,32 @@ def test_admin_request_preserves_password_spaces():
     admin = AdminRequest.model_validate(data)
 
     assert admin.password == "  Clave12345  "
+
+
+def test_admin_request_defaults_to_active():
+    admin = AdminRequest.model_validate(valid_admin_data())
+
+    assert admin.status == AdminStatus.ACTIVE
+
+
+def test_admin_request_accepts_inactive_status():
+    data = valid_admin_data()
+    data["status"] = "inactive"
+
+    admin = AdminRequest.model_validate(data)
+
+    assert admin.status == AdminStatus.INACTIVE
+
+
+@pytest.mark.parametrize("schema,data", [
+    (AdminRequest, {**valid_admin_data(), "status": "unknown"}),
+    (AdminUpdate, {"names": "Roberto", "surnames": "Mosquera", "status": "unknown"}),
+])
+def test_admin_schemas_reject_unknown_status(schema, data):
+    with pytest.raises(ValidationError) as error:
+        schema.model_validate(data)
+
+    assert any(detail["loc"] == ("status",) for detail in error.value.errors())
 
 
 @pytest.mark.parametrize(
@@ -112,6 +139,7 @@ def test_admin_response_reads_attributes_and_excludes_password():
         surnames="Mosquera",
         email="roberto@example.com",
         password_hash="hash-de-prueba",
+        status=AdminStatus.INACTIVE,
         created_at=now,
         updated_at=now,
     )
@@ -120,6 +148,8 @@ def test_admin_response_reads_attributes_and_excludes_password():
     result = response.model_dump()
 
     assert response.id == entity.id
+    assert response.status == AdminStatus.INACTIVE
+    assert result["status"] == AdminStatus.INACTIVE
     assert response.created_at == now
     assert "password" not in result
     assert "password_hash" not in result

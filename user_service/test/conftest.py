@@ -8,6 +8,8 @@ from permissions.models import PermissionEntity
 
 from users.service import UserService
 from users.repository import UserRepository
+from admins.service import AdminService
+from admins.repository import AdminRepository
 
 @pytest.fixture(scope="session")
 def test_engine():
@@ -41,3 +43,13 @@ def user_repository(db_session: Session) -> UserRepository:
 @pytest.fixture
 def user_service(user_repository: UserRepository) -> UserService:
     return UserService(user_repository)
+
+
+@pytest.fixture
+def admin_repository(db_session: Session) -> AdminRepository:
+    return AdminRepository(db_session)
+
+
+@pytest.fixture
+def admin_service(admin_repository: AdminRepository) -> AdminService:
+    return AdminService(admin_repository)

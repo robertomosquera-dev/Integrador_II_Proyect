@@ -25,6 +25,7 @@ class UserEntity(Base):
         UniqueConstraint('mac_address',name='uq_users_mac_address'),
     )
 
+
     id:Mapped[UUID] = mapped_column(
         Uuid,
         primary_key=True,

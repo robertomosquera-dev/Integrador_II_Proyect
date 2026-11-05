@@ -6,6 +6,9 @@ from admins.models import AdminEntity
 from users.models import UserEntity
 from permissions.models import PermissionEntity
 
+from users.service import UserService
+from users.repository import UserRepository
+
 @pytest.fixture(scope="session")
 def test_engine():
     url_test = engine.url.set(database='user_service_test')
@@ -29,3 +32,12 @@ def db_session(test_engine):
             yield session
         finally:
             session.rollback()
+
+@pytest.fixture
+def user_repository(db_session: Session) -> UserRepository:
+    return UserRepository(db_session)
+
+
+@pytest.fixture
+def user_service(user_repository: UserRepository) -> UserService:
+    return UserService(user_repository)

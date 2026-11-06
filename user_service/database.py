@@ -8,7 +8,13 @@ from sqlalchemy import create_engine,URL
 class Base(DeclarativeBase):
     pass
 
-load_dotenv(Path(__file__).parent / ".env.local")
+env_path = Path(__file__).parent / ".env"
+env_local_path = Path(__file__).parent / ".env.local"
+
+if env_local_path.exists():
+    load_dotenv(env_local_path)
+else:
+    load_dotenv(env_path)
 
 database_url = URL.create(
     username=os.environ["DB_USER"],

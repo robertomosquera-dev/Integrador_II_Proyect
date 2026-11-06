@@ -2,7 +2,7 @@ fastapi[standard]
 pydantic
 SQLAlchemy
 psycopg[binary]
-PyJWT
+PyJWT[crypto]
 python-dotenv
 pytest
 email-validator

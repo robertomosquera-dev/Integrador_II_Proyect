@@ -1,3 +1,5 @@
+from typing import Literal
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -42,3 +44,31 @@ class PermissionRepository:
         )
         self.session.add(assignment)
         self.session.flush()
+
+    #Confusion xd
+    def find_permissions_by_id(
+            self,
+            _id: UUID,
+            principal: Literal["admin", "user"],
+    ) -> list[str]:
+
+        if principal == "admin":
+            statement = (
+                select(PermissionEntity.name)
+                .join(
+                    AdminPermissionEntity,PermissionEntity.id== AdminPermissionEntity.permission_id,
+                )
+                .where(AdminPermissionEntity.admin_id == _id)
+            )
+        elif principal == "user":
+            statement = (
+                select(PermissionEntity.name)
+                .join(
+                    UserPermissionEntity,PermissionEntity.id== UserPermissionEntity.permission_id,
+                )
+                .where(UserPermissionEntity.user_id == _id)
+            )
+        else:
+            raise ValueError("El tipo debe ser admin o user")
+
+        return list(self.session.scalars(statement).all())

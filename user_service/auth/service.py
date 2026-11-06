@@ -6,6 +6,8 @@ from security.passwords import verify_password,hash_password
 from .exceptions import AuthenticationError
 from .schemas import LoginRequest
 
+from security.tokens import create_access_token
+
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
 
 class AuthService:

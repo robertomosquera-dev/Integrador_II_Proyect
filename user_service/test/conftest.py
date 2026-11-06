@@ -12,6 +12,7 @@ from admins.service import AdminService
 from admins.repository import AdminRepository
 from permissions.service import PermissionService
 from permissions.repository import PermissionRepository
+from auth.service import AuthService
 
 @pytest.fixture(scope="session")
 def test_engine():
@@ -58,6 +59,11 @@ def user_service(
     permission_service: PermissionService,
 ) -> UserService:
     return UserService(user_repository, permission_service)
+
+
+@pytest.fixture
+def auth_service(user_repository: UserRepository) -> AuthService:
+    return AuthService(user_repository)
 
 
 @pytest.fixture

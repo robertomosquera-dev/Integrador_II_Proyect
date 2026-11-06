@@ -1,4 +1,5 @@
 from uuid import UUID
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from users.models import UserEntity
 
@@ -14,3 +15,6 @@ class UserRepository:
     def find_by_id(self, user_id: UUID) -> UserEntity | None:
         return self.session.get(UserEntity, user_id)
 
+    def find_by_email(self, email: str) -> UserEntity | None:
+        statement = select(UserEntity).where(UserEntity.email == email)
+        return self.session.execute(statement).scalars().one_or_none()

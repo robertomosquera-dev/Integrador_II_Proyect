@@ -6,7 +6,7 @@ from permissions.service import PermissionService
 from .models import AdminEntity
 from .repository import AdminRepository
 from .schemas import AdminRequest, AdminResponse, AdminUpdate
-
+from security.passwords import hash_password
 
 class AdminService:
     def __init__(
@@ -20,7 +20,7 @@ class AdminService:
     def save_admin(self, admin: AdminRequest) -> AdminResponse:
         entity = AdminEntity(
             **admin.model_dump(exclude={"password", "permissions"}),
-            password_hash=admin.password,
+            password_hash=hash_password(admin.password),
         )
 
         saved_admin = self.repository.save(entity)

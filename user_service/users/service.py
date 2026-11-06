@@ -5,6 +5,7 @@ from .schemas import UserRequest, UserResponse, UserUpdate
 from common.mapping import update_attributes
 from .states import validate_status_transition
 from permissions.service import PermissionService
+from security.passwords import hash_password
 
 class UserService:
     def __init__(
@@ -20,7 +21,7 @@ class UserService:
     ) -> UserResponse:
         entity = UserEntity(
             **user.model_dump(exclude={"password", "permissions"}),
-            password_hash=user.password
+            password_hash=hash_password(user.password)
         )
         saved_user = self.repository.save(entity)
         self.permission_service.assign_to_user(

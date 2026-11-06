@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from admins.models import AdminEntity, AdminStatus
 from admins.schemas import AdminRequest, AdminResponse, AdminUpdate
 from admins.service import AdminService
+from security.passwords import verify_password
 
 
 def create_admin(service: AdminService, email: str | None = None) -> AdminResponse:
@@ -28,7 +29,9 @@ def test_save_and_get_admin_by_id(admin_service: AdminService, db_session: Sessi
 
     assert saved_admin == admin
     assert saved_admin.status == AdminStatus.ACTIVE
-    assert entity.password_hash == "ClaveDePrueba123!"
+    assert entity.password_hash != "ClaveDePrueba123!"
+    assert verify_password("ClaveDePrueba123!", entity.password_hash)
+    assert not verify_password("OtraClave123!", entity.password_hash)
 
 
 def test_save_admin_passes_permission_names(admin_service: AdminService):

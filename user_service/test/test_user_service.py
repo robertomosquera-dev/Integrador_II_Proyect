@@ -1,7 +1,9 @@
 import pytest
 from unittest.mock import Mock
+from sqlalchemy.orm import Session
 
-from users.models import UserStatus
+from security.passwords import verify_password
+from users.models import UserEntity, UserStatus
 from users.schemas import UserRequest, UserResponse
 from users.service import UserService
 
@@ -24,6 +26,15 @@ def test_new_user_is_active(user_service: UserService):
     user = create_user(user_service)
 
     assert user.status == UserStatus.ACTIVE
+
+
+def test_save_user_hashes_password(user_service: UserService, db_session: Session):
+    user = create_user(user_service)
+    entity = db_session.get(UserEntity, user.id)
+
+    assert entity.password_hash != "ClaveDePrueba123!"
+    assert verify_password("ClaveDePrueba123!", entity.password_hash)
+    assert not verify_password("OtraClave123!", entity.password_hash)
 
 
 def test_save_user_passes_permission_names(user_service: UserService):

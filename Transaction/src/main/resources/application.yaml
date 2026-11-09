@@ -4,7 +4,7 @@ spring:
   datasource:
     username: root
     password: 1134
-    url: http://localhost:5432/transaction
+    url: jdbc:postgresql://localhost:5432/transaction
     driver-class-name: org.postgresql.Driver
   jpa:
     generate-ddl: false

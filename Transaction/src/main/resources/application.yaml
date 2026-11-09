@@ -1,3 +1,12 @@
 spring:
   application:
     name: Transaction
+  datasource:
+    username: root
+    password: 1134
+    url: http://localhost:5432/transaction
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    generate-ddl: false
+    hibernate:
+      ddl-auto: none

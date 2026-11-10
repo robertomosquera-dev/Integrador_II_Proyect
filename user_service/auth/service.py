@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from admins.models import AdminEntity, AdminStatus
 from admins.repository import AdminRepository
 from permissions.repository import PermissionRepository
@@ -24,24 +26,37 @@ class AuthService:
 
     def login(self, request: LoginRequest) -> str:
 
-        if request.principal_type == "user":
-            entity = self.user_validate(
-                str(request.email),
-                request.password,
-            )
-        else:
-            entity = self.admin_validate(
-                str(request.email),
-                request.password,
-            )
+        entity : UserEntity | AdminEntity |  None = None
+
+        match request.principal_type:
+            case "user" :
+                entity = self.user_validate(
+                    str(request.email),
+                    request.password,
+                )
+            case "admin":
+                entity = self.admin_validate(
+                    str(request.email),
+                    request.password,
+                )
+            case _:
+                raise AuthenticationError("No se pudo iniciarse: Tipo de usuario no encontrado")
+
+        if entity is None:
+            raise AuthenticationError("No se pudo iniciarse: Usuario no encontrado")
+
+        subject_id = entity.id
+
+        if not isinstance(subject_id, UUID):
+            raise RuntimeError("La cuenta recuperada no tiene un UUID válido")
 
         permissions = self.permission_repository.find_permissions_by_id(
-            entity.id,
+            subject_id,
             request.principal_type,
         )
 
         return create_access_token(
-            subject=entity.id,
+            subject=subject_id,
             principal_type=request.principal_type,
             names=f"{entity.names} {entity.surnames}",
             permissions=permissions,
@@ -56,7 +71,7 @@ class AuthService:
 
         if user is None:
             verify_password(password_login, DUMMY_PASSWORD_HASH)
-            raise AuthenticationError("No se pudo iniciar sesión")
+            raise AuthenticationError("No se pudo iniciar sesión: La contraseña o el correo no son correctos")
 
         self.validate_password(
             password_login,
@@ -64,7 +79,7 @@ class AuthService:
         )
 
         if user.status != UserStatus.ACTIVE:
-            raise AuthenticationError("No se pudo iniciar sesión")
+            raise AuthenticationError("No se pudo iniciar sesión: Usuario inabilitado")
 
         return user
 
@@ -77,7 +92,7 @@ class AuthService:
 
         if admin is None:
             verify_password(password_login, DUMMY_PASSWORD_HASH)
-            raise AuthenticationError("No se pudo iniciar sesión")
+            raise AuthenticationError("No se pudo iniciar sesión: La contraseña o el correo no son correctos")
 
         self.validate_password(
             password_login,
@@ -85,7 +100,7 @@ class AuthService:
         )
 
         if admin.status != AdminStatus.ACTIVE:
-            raise AuthenticationError("No se pudo iniciar sesión")
+            raise AuthenticationError("No se pudo iniciar sesión: Usuario inabilitado")
 
         return admin
 

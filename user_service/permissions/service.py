@@ -1,4 +1,6 @@
 from uuid import UUID
+
+from .exceptions import PermissionNotFoundError, MissingPermissionsError
 from .models import PermissionEntity,PermissionTarget
 from .repository import PermissionRepository
 
@@ -10,7 +12,7 @@ class PermissionService:
     def get_by_name(self, name: str) -> PermissionEntity:
         entity = self.repository.find_by_name(name)
         if entity is None:
-            raise ValueError("El permiso no existe")
+            raise PermissionNotFoundError(field='name',value=name)
         return entity
 
     def get_all(self, names: list[str]) -> list[PermissionEntity]:
@@ -19,7 +21,7 @@ class PermissionService:
             return []
         entities = self.repository.find_by_names(list(unique_names))
         if len(entities) != len(unique_names):
-            raise ValueError("Uno o más permisos no existen")
+            raise MissingPermissionsError()
         return entities
 
     def _get_permissions_for_target(
@@ -30,10 +32,7 @@ class PermissionService:
         permissions = self.get_all(list(set(permission_names)))
         for permission in permissions:
             if permission.target != target:
-                raise ValueError(
-                    f"El permiso {permission.name} "
-                    f"no corresponde a {target.value}"
-                )
+                raise MissingPermissionsError(message=f"El permiso {permission.name} no corresponde a {target.value}")
         return permissions
 
     def assign_to_admin(

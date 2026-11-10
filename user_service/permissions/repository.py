@@ -3,6 +3,8 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from uuid import UUID
+
+from .exceptions import ExceptionPermissionsPrincipalTypes
 from .models import PermissionEntity
 from users.models import UserPermissionEntity
 from admins.models import AdminPermissionEntity
@@ -69,6 +71,6 @@ class PermissionRepository:
                 .where(UserPermissionEntity.user_id == _id)
             )
         else:
-            raise ValueError("El tipo debe ser admin o user")
+            raise ExceptionPermissionsPrincipalTypes()
 
         return list(self.session.scalars(statement).all())

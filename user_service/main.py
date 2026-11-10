@@ -1,14 +1,8 @@
 from fastapi import FastAPI
-
+from permissions.router import router as permission_router
+from middleware import handle_errors
 app = FastAPI()
+app.middleware("http")(handle_errors)
 
-
-@app.get("/")
-async def root():
-    return {"message": "Hello World"}
-
-
-@app.get("/hello/{name}")
-async def say_hello(name: str):
-    return {"message": f"Hello {name}"}
+app.include_router(permission_router,prefix="/permission")
 

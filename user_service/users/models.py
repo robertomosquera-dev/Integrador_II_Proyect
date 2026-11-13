@@ -63,6 +63,8 @@ class UserEntity(Base):
 
     mac_address:Mapped[str] = mapped_column(String(50),nullable=False,unique=True)
 
+    #Embendding
+
     status:Mapped[UserStatus] = mapped_column(
         SQLEnum(UserStatus,name='user_status'),
         default=UserStatus.ACTIVE

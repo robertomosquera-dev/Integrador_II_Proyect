@@ -1,10 +1,22 @@
 import logging
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from jwt import InvalidTokenError
+from pydantic import ValidationError
 
 from exception_handlers import ExceptionHandlers, ErrorResponse
+from security.tokens import verify_access_token
 
 log = logging.getLogger(__name__)
+
+
+PUBLIC_PATHS = {
+    "/auth/login/credentials",
+    "/docs",
+    "/docs/oauth2-redirect",
+    "/redoc",
+    "/openapi.json",
+}
 
 def unauthorized_response(message: str) -> JSONResponse:
     error = ErrorResponse(
@@ -22,7 +34,19 @@ async def handle_token(
         request:Request,
         call_next
 ):
-    pass
+    if request.url.path in PUBLIC_PATHS:
+        return await call_next(request)
+    authorization = request.headers.get("Authorization","")
+    schema , _ , token = authorization.partition(" ")
+    token = token.strip()
+    if schema.startswith("Bearer ") and not token:
+        raise unauthorized_response("Se requiere un token bearer")
+    try:
+        principal = verify_access_token(token)
+    except (InvalidTokenError, ValidationError):
+        return unauthorized_response("Token inválido o expirado")
+    request.state.principal = principal
+    return await call_next(request)
 
 async def handle_errors(
     request: Request,

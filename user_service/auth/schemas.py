@@ -1,5 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -10,3 +12,8 @@ class LoginRequest(BaseModel):
         repr=False,
     )
     principal_type: Literal["user", "admin"]
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"

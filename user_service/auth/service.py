@@ -1,12 +1,17 @@
 from uuid import UUID
 
+from fastapi import UploadFile
+
 from admins.models import AdminEntity, AdminStatus
 from admins.repository import AdminRepository
+from admins.schemas import AdminRequest, AdminResponse
+from admins.service import AdminService
 from permissions.repository import PermissionRepository
 from security.passwords import hash_password, verify_password
 from security.tokens import create_access_token
 from users.models import UserEntity, UserStatus
 from users.repository import UserRepository
+from users.schemas import UserRequest, UserResponse
 
 from .exceptions import AuthenticationError
 from .schemas import LoginRequest
@@ -18,11 +23,25 @@ class AuthService:
         self,
         user_repository: UserRepository,
         admin_repository: AdminRepository,
+        admin_service: AdminService,
         permission_repository: PermissionRepository,
     ):
         self.user_repository = user_repository
         self.admin_repository = admin_repository
         self.permission_repository = permission_repository
+        self.admin_service = admin_service
+
+    def register_admin(self,request:AdminRequest) -> AdminResponse:
+        admin = self.admin_service.save_admin(request)
+        return AdminResponse.model_validate(admin)
+
+    def register_user(
+        self,
+        request: UserRequest,
+        face: bytes,
+        face_video: bytes,
+    ) -> UserResponse:
+        pass
 
     def login(self, request: LoginRequest) -> str:
 

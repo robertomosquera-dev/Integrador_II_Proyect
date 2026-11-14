@@ -1,8 +1,13 @@
-from fastapi import Request, HTTPException
+from fastapi import Request, HTTPException, Depends
 from typing import Literal
 
 from security.schemas import AccessTokenPayload
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
+def get_current_token(
+        credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer())
+):
+    return credentials.credentials
 
 def require_access(
     principal_type: Literal["user", "admin"],

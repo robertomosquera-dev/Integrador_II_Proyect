@@ -17,3 +17,16 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
+
+
+class PublicJWK(BaseModel):
+    kty: Literal["RSA"] = "RSA"
+    kid: str
+    use: Literal["sig"] = "sig"
+    alg: Literal["RS256"] = "RS256"
+    n: str
+    e: str
+
+
+class JWKSResponse(BaseModel):
+    keys: list[PublicJWK]

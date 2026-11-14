@@ -3,6 +3,7 @@ pydantic
 SQLAlchemy
 psycopg[binary]
 PyJWT[crypto]
+cryptography
 python-dotenv
 pytest
 email-validator

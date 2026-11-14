@@ -1,18 +1,51 @@
+import base64
+import hashlib
+import json
 from typing import Annotated
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends, File, Form, HTTPException, status
 
 from admins.schemas import AdminRequest, AdminResponse
+from security.dependencies import get_current_token
+from security.keys import load_public_key
+from security.tokens import ALGORITHM
 from users.schemas import UserRequest, UserResponse
 
 from .dependencies import get_auth_service
 from .exceptions import AuthenticationError
-from .schemas import LoginRequest, LoginResponse
+from .schemas import JWKSResponse, LoginRequest, LoginResponse, PublicJWK
 from .service import AuthService
 
 
-router = APIRouter()
+router = APIRouter(tags=["Autenticación"])
+jwks_router = APIRouter(tags=["Autenticación"])
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def _base64url_uint(value: int) -> str:
+    raw = value.to_bytes((value.bit_length() + 7) // 8, "big")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+@jwks_router.get("/.well-known/jwks.json", response_model=JWKSResponse)
+def get_jwks() -> JWKSResponse:
+    public_key = serialization.load_pem_public_key(load_public_key().encode("utf-8"))
+    if not isinstance(public_key, rsa.RSAPublicKey):
+        raise ValueError("La clave pública configurada no es RSA")
+
+    numbers = public_key.public_numbers()
+    n = _base64url_uint(numbers.n)
+    e = _base64url_uint(numbers.e)
+    thumbprint = json.dumps(
+        {"e": e, "kty": "RSA", "n": n},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    kid = base64.urlsafe_b64encode(hashlib.sha256(thumbprint).digest()).rstrip(b"=").decode("ascii")
+
+    return JWKSResponse(keys=[PublicJWK(kid=kid, alg=ALGORITHM, n=n, e=e)])
 
 
 @router.post(
@@ -31,6 +64,7 @@ def register_admin(
     "/register/user",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(get_current_token)],
 )
 def register_user(
     request: Annotated[UserRequest, Form()],

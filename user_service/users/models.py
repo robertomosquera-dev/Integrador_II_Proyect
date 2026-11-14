@@ -10,8 +10,9 @@ from sqlalchemy import (
     Enum as SQLEnum,
     func,
     UniqueConstraint,
-    ForeignKey, CheckConstraint
+    ForeignKey, CheckConstraint,REAL
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped,mapped_column
 
 class UserStatus(Enum):
@@ -29,8 +30,18 @@ class UserEntity(Base):
     __tablename__ = "users"
 
     __table_args__ = (
-        UniqueConstraint('document',name='uq_users_document'),
-        UniqueConstraint('mac_address',name='uq_users_mac_address'),
+        UniqueConstraint(
+            "document",
+            name="uq_users_document"
+        ),
+        UniqueConstraint(
+            "mac_address",
+            name="uq_users_mac_address"
+        ),
+        CheckConstraint(
+            "cardinality(embedding) = 128",
+            name="ck_users_embedding_size"
+        ),
     )
 
 
@@ -50,7 +61,7 @@ class UserEntity(Base):
         nullable=False
     )
 
-    document:Mapped[str] = mapped_column(String(10),nullable=False,unique=True)
+    document:Mapped[str] = mapped_column(String(10),nullable=False)
 
     email:Mapped[str] = mapped_column(String(100),nullable=False,unique=True)
 
@@ -61,9 +72,12 @@ class UserEntity(Base):
 
     phone:Mapped[str] = mapped_column(String(20))
 
-    mac_address:Mapped[str] = mapped_column(String(50),nullable=False,unique=True)
+    mac_address:Mapped[str] = mapped_column(String(50),nullable=False)
 
-    #Embendding
+    embedding : Mapped[list[float]] = mapped_column(
+        ARRAY(REAL),
+        nullable=False
+    )
 
     status:Mapped[UserStatus] = mapped_column(
         SQLEnum(UserStatus,name='user_status'),

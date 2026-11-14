@@ -1,11 +1,15 @@
 
 from fastapi import APIRouter, Depends, Query
+from security.dependencies import get_current_token
 from .schemas import PermissionResponse, FindPermission
 from .service import PermissionService
 from .dependencies import get_permission_service
 from typing import Annotated
 
-router = APIRouter()
+router = APIRouter(
+    tags=["Permisos"],
+    dependencies=[Depends(get_current_token)],
+)
 
 permissionServiceDp = Annotated[
     PermissionService,

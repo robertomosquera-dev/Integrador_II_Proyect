@@ -19,8 +19,7 @@ class PermissionEntity(Base):
 
     name: Mapped[str] = mapped_column(
         String(255),
-        nullable=False,
-        unique=True,
+        nullable=False
     )
 
     target: Mapped[PermissionTarget] = mapped_column(

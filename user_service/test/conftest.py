@@ -65,9 +65,10 @@ def user_service(
 def auth_service(
     user_repository: UserRepository,
     admin_repository: AdminRepository,
+    admin_service: AdminService,
     permission_repository: PermissionRepository,
 ) -> AuthService:
-    return AuthService(user_repository, admin_repository, permission_repository)
+    return AuthService(user_repository, admin_repository, admin_service, permission_repository)
 
 
 @pytest.fixture

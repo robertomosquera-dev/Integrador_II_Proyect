@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+
+from fastapi import APIRouter, Depends, Query
 from .schemas import PermissionResponse, FindPermission
 from .service import PermissionService
 from .dependencies import get_permission_service
@@ -19,15 +20,14 @@ def get_by_name(
     permissions = service.get_by_name(name)
     return PermissionResponse.model_validate(permissions)
 
-@router.get("/",response_model=list[PermissionResponse])
+@router.get("/", response_model=list[PermissionResponse])
 def all_permission(
-        request:FindPermission,
-        service:permissionServiceDp
-) -> list[PermissionResponse]:
-    permissions = service.get_all(request.permission)
+    service: permissionServiceDp ,
+    permission: list[str] = Query(),
+):
     return [
-        PermissionResponse.model_validate(permission)
-        for permission in permissions
+        PermissionResponse.model_validate(item)
+        for item in service.get_all(permission)
     ]
 
 

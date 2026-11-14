@@ -1,7 +1,6 @@
-from uuid import UUID
-from fastapi import APIRouter, Depends,status,Request,HTTPException
+from fastapi import APIRouter, Depends,status,Request
 
-from security.dependencies import get_current_token
+from security.dependencies import get_current_token, require_access
 from security.schemas import AccessTokenPayload
 from .dependencies import get_user_service
 from .models import UserStatus
@@ -13,21 +12,24 @@ router = APIRouter(tags=["Usuarios"],dependencies=[Depends(get_current_token)])
 userServiceDp = Annotated[UserService, Depends(get_user_service)]
 
 @router.get(
-    "/{user_id}",
+    "/me",
     status_code=status.HTTP_200_OK,
-    response_model=UserResponse
+    response_model=UserResponse,
+    dependencies=[Depends(require_access("user", "users.read"))],
 )
-def user_by_id(
-        user_id: UUID,
-        service:userServiceDp
+def get_me(
+        service:userServiceDp,
+        request: Request,
 )->UserResponse:
-    user = service.get_user_by_id(user_id)
+    principal: AccessTokenPayload = request.state.principal
+    user = service.get_user_by_id(principal.subject_id)
     return UserResponse.model_validate(user)
 
 @router.patch(
     "/update",
     response_model=UserResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_access("user", "users.update"))],
 )
 def update_user(
         service:userServiceDp,
@@ -35,17 +37,13 @@ def update_user(
         request : Request
 ) -> UserResponse:
     principal : AccessTokenPayload = request.state.principal
-    if principal.principal_type != "user":
-        raise HTTPException(
-            status_code=403,
-            detail="Solo puedes modificar tu cuenta"
-        )
     user = service.update_user(data, principal.subject_id)
     return UserResponse.model_validate(user)
 
 @router.patch(
     "/change-status",
-    status_code=status.HTTP_204_NO_CONTENT
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_access("user", "users.status.update"))],
 )
 def change_status(
         new_status: UserStatus,
@@ -53,6 +51,4 @@ def change_status(
         request: Request,
 )->None:
     principal: AccessTokenPayload = request.state.principal
-    if principal.principal_type != "user":
-        raise HTTPException(status_code=403, detail="Solo puedes cambiar el estado de tu cuenta")
     service.change_status(principal.subject_id, new_status)

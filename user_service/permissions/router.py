@@ -1,6 +1,6 @@
 
 from fastapi import APIRouter, Depends, Query
-from security.dependencies import get_current_token
+from security.dependencies import get_current_token, require_access
 from .schemas import PermissionResponse, FindPermission
 from .service import PermissionService
 from .dependencies import get_permission_service
@@ -16,7 +16,11 @@ permissionServiceDp = Annotated[
     Depends(get_permission_service)
 ]
 
-@router.get("",response_model=PermissionResponse)
+@router.get(
+    "",
+    response_model=PermissionResponse,
+    dependencies=[Depends(require_access("admin", "permissions.read"))],
+)
 def get_by_name(
         name:str,
         service:permissionServiceDp
@@ -24,7 +28,11 @@ def get_by_name(
     permissions = service.get_by_name(name)
     return PermissionResponse.model_validate(permissions)
 
-@router.get("/", response_model=list[PermissionResponse])
+@router.get(
+    "/",
+    response_model=list[PermissionResponse],
+    dependencies=[Depends(require_access("admin", "permissions.read"))],
+)
 def all_permission(
     service: permissionServiceDp ,
     permission: list[str] = Query(),

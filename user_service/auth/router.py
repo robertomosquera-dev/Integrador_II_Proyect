@@ -6,9 +6,10 @@ from typing import Annotated
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends, File, Form, HTTPException, status
+from pydantic import ValidationError
 
 from admins.schemas import AdminRequest, AdminResponse
-from security.dependencies import get_current_token
+from security.dependencies import get_current_token, require_access
 from security.keys import load_public_key
 from security.tokens import ALGORITHM
 from users.schemas import UserRequest, UserResponse
@@ -52,6 +53,10 @@ def get_jwks() -> JWKSResponse:
     "/register/admin",
     response_model=AdminResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(get_current_token),
+        Depends(require_access("admin", "admins.create")),
+    ],
 )
 def register_admin(
     request: AdminRequest,
@@ -60,19 +65,28 @@ def register_admin(
     return service.register_admin(request)
 
 
+
+#Falta logica aqui
 @router.post(
     "/register/user",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(get_current_token)],
 )
 def register_user(
-    request: Annotated[UserRequest, Form()],
+    request: Annotated[str, Form(description="Datos del usuario en JSON")],
     face: Annotated[bytes, File()],
     face_video: Annotated[bytes, File()],
     service: AuthServiceDep,
 ) -> UserResponse:
-    user = service.register_user(request, face, face_video)
+    try:
+        user_data = UserRequest.model_validate_json(request)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=exc.errors(include_context=False),
+        ) from exc
+
+    user = service.register_user(user_data, face, face_video)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,

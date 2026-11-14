@@ -1,10 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, status
 
-from security.dependencies import get_current_token
-from security.schemas import AccessTokenPayload
+from security.dependencies import get_current_token, require_access
 from users.dependencies import get_user_service
 from users.models import UserStatus
 from users.service import UserService
@@ -26,6 +25,7 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
     "/{admin_id}",
     response_model=AdminResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_access("admin", "admins.read"))],
 )
 def get_admin_by_id(admin_id: UUID, service: AdminServiceDep) -> AdminResponse:
     return service.get_admin_by_id(admin_id)
@@ -35,6 +35,7 @@ def get_admin_by_id(admin_id: UUID, service: AdminServiceDep) -> AdminResponse:
     "/update/{admin_id}",
     response_model=AdminResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_access("admin", "admins.update"))],
 )
 def update_admin(
     admin_id: UUID,
@@ -47,14 +48,11 @@ def update_admin(
 @router.patch(
     "/users/{user_id}/change-status",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_access("admin", "users.status.manage"))],
 )
 def change_user_status(
     user_id: UUID,
     new_status: UserStatus,
     service: UserServiceDep,
-    request: Request,
 ) -> None:
-    principal: AccessTokenPayload = request.state.principal
-    if principal.principal_type != "admin":
-        raise HTTPException(status_code=403, detail="Solo un administrador puede cambiar este estado")
     service.change_status(user_id, new_status)

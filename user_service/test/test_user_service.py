@@ -25,10 +25,10 @@ def create_user(service: UserService) -> UserResponse:
     return service.save_user(request, [0.0] * 128)
 
 
-def test_new_user_is_active(user_service: UserService):
+def test_new_user_is_inactive(user_service: UserService):
     user = create_user(user_service)
 
-    assert user.status == UserStatus.ACTIVE
+    assert user.status == UserStatus.INACTIVE
 
 
 def test_save_user_hashes_password(user_service: UserService, db_session: Session):
@@ -83,6 +83,7 @@ def test_save_user_assigns_only_user_permissions(
 
 def test_suspend_active_user(user_service: UserService):
     user = create_user(user_service)
+    user_service.activate_user(user.id)
 
     user_service.change_status(
         user.id,
@@ -96,6 +97,7 @@ def test_suspend_active_user(user_service: UserService):
 
 def test_reactivate_suspended_user(user_service: UserService):
     user = create_user(user_service)
+    user_service.activate_user(user.id)
 
     user_service.change_status(
         user.id,
@@ -137,11 +139,6 @@ def test_inactive_user_cannot_be_suspended(
     user_service: UserService,
 ):
     user = create_user(user_service)
-
-    user_service.change_status(
-        user.id,
-        UserStatus.INACTIVE,
-    )
 
     with pytest.raises(ValueError):
         user_service.change_status(

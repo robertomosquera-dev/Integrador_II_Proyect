@@ -73,7 +73,7 @@ def test_register_user_creates_account_with_user_permissions(
     body = response.json()
     user_id = UUID(body["id"])
     assert body["email"] == str(registration_request.email)
-    assert body["status"] == UserStatus.ACTIVE.value
+    assert body["status"] == UserStatus.INACTIVE.value
     assert "password" not in body
     assert "password_hash" not in body
     assert "embedding" not in body

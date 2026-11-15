@@ -2,7 +2,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
-class LoginRequest(BaseModel):
+class CredentialsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr = Field(max_length=100)
@@ -11,7 +11,14 @@ class LoginRequest(BaseModel):
         max_length=50,
         repr=False,
     )
-    principal_type: Literal["user", "admin"]
+
+
+class UserLoginRequest(CredentialsRequest):
+    mac_id: str = Field(min_length=1, max_length=50)
+
+
+class AdminLoginRequest(CredentialsRequest):
+    pass
 
 
 class LoginResponse(BaseModel):

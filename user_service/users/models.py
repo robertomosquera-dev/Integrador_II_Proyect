@@ -81,7 +81,7 @@ class UserEntity(Base):
 
     status:Mapped[UserStatus] = mapped_column(
         SQLEnum(UserStatus,name='user_status'),
-        default=UserStatus.ACTIVE
+        default=UserStatus.INACTIVE
     )
 
     created_at:Mapped[datetime] = mapped_column(

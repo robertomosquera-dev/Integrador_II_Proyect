@@ -15,7 +15,8 @@ def valid_user_data():
         document='77533368',
         password_hash='contrasena123',
         phone='984273123',
-        mac_address='driver_01_lima_#302'
+        mac_address='driver_01_lima_#302',
+        embedding=[0.0] * 128,
     )
 
 
@@ -85,7 +86,7 @@ def test_user_status_default(db_session: Session):
     statement = select(UserEntity.status).where(UserEntity.id == user.id)
     result = db_session.execute(statement).one()
     assert isinstance(result.status, UserStatus)
-    assert result.status == UserStatus.ACTIVE
+    assert result.status == UserStatus.INACTIVE
 
 def test_user_document_type_default(db_session: Session):
     user = valid_user_data()
@@ -108,6 +109,7 @@ def test_duplicate_email(db_session: Session):
         password_hash="hash-de-prueba",
         phone="999999999",
         mac_address="driver_02",
+        embedding=[0.0] * 128,
     )
     db_session.add(two)
     with pytest.raises(IntegrityError) as err:

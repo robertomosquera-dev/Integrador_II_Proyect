@@ -1,4 +1,5 @@
 from uuid import UUID
+from typing import Literal
 import cv2
 import numpy as np
 from biometrics.landing_models import detector,reconocedor
@@ -16,7 +17,7 @@ from users.schemas import UserRequest, UserResponse
 from users.service import UserService
 
 from .exceptions import AuthenticationError
-from .schemas import LoginRequest
+from .schemas import AdminLoginRequest, UserLoginRequest
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
 FACE_COSINE_THRESHOLD = 0.50
@@ -246,27 +247,23 @@ class AuthService:
             permissions=permissions,
         )
 
-    def login(self, request: LoginRequest) -> str:
+    def login_user(self, request: UserLoginRequest) -> str:
+        entity = self.user_validate(
+            str(request.email),
+            request.password,
+            request.mac_id,
+        )
+        return self._create_login_token(entity, "user")
 
-        entity : UserEntity | AdminEntity |  None = None
+    def login_admin(self, request: AdminLoginRequest) -> str:
+        entity = self.admin_validate(str(request.email), request.password)
+        return self._create_login_token(entity, "admin")
 
-        match request.principal_type:
-            case "user" :
-                entity = self.user_validate(
-                    str(request.email),
-                    request.password,
-                )
-            case "admin":
-                entity = self.admin_validate(
-                    str(request.email),
-                    request.password,
-                )
-            case _:
-                raise AuthenticationError("No se pudo iniciarse: Tipo de usuario no encontrado")
-
-        if entity is None:
-            raise AuthenticationError("No se pudo iniciarse: Usuario no encontrado")
-
+    def _create_login_token(
+        self,
+        entity: UserEntity | AdminEntity,
+        principal_type: Literal["user", "admin"],
+    ) -> str:
         subject_id = entity.id
 
         if not isinstance(subject_id, UUID):
@@ -274,12 +271,12 @@ class AuthService:
 
         permissions = self.permission_repository.find_permissions_by_id(
             subject_id,
-            request.principal_type,
+            principal_type,
         )
 
         return create_access_token(
             subject=subject_id,
-            principal_type=request.principal_type,
+            principal_type=principal_type,
             names=f"{entity.names} {entity.surnames}",
             permissions=permissions,
         )
@@ -288,6 +285,7 @@ class AuthService:
             self,
             email: str,
             password_login: str,
+            mac_id: str,
     ) -> UserEntity:
         user = self.user_repository.find_by_email(email)
 
@@ -302,6 +300,9 @@ class AuthService:
 
         if user.status != UserStatus.ACTIVE:
             raise AuthenticationError("No se pudo iniciar sesión: Usuario inabilitado")
+
+        if user.mac_address != mac_id:
+            raise AuthenticationError("No se pudo iniciar sesión: Dispositivo no valido para la cuenta del usuario")
 
         return user
 

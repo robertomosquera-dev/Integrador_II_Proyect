@@ -12,6 +12,7 @@ from users.models import UserEntity
 from permissions.models import PermissionEntity
 
 from users.service import UserService
+from users.dependencies import get_user_service
 from users.repository import UserRepository
 from admins.service import AdminService
 from admins.repository import AdminRepository
@@ -96,6 +97,7 @@ def auth_service(
 @pytest.fixture
 def auth_client(auth_service: AuthService):
     app.dependency_overrides[get_auth_service] = lambda: auth_service
+    app.dependency_overrides[get_user_service] = lambda: auth_service.user_service
     try:
         with TestClient(app) as client:
             yield client
@@ -146,6 +148,14 @@ def same_person_photo() -> bytes:
     path = Path(__file__).parent / "face_3.jpg"
     if not path.is_file():
         pytest.skip("Añade otra foto del usuario en test/face_3.jpg")
+    return path.read_bytes()
+
+
+@pytest.fixture(scope="session")
+def third_person_photo() -> bytes:
+    path = Path(__file__).parent / "face_4.jpeg"
+    if not path.is_file():
+        pytest.skip("Añade la tercera foto de prueba en test/face_4.jpeg")
     return path.read_bytes()
 
 

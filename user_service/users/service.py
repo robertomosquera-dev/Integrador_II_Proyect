@@ -29,10 +29,11 @@ class UserService:
 
         entity = UserEntity(
             **user.model_dump(
-                exclude={"password"}
+                exclude={"password", "status"}
             ),
             embedding=embedding,
             password_hash=hash_password(user.password),
+            status=UserStatus.INACTIVE,
         )
 
         saved_user = self.repository.save(entity)
@@ -40,6 +41,18 @@ class UserService:
         self.permission_service.assign_to_user_all(saved_user.id)
 
         return UserResponse.model_validate(saved_user)
+
+    def activate_user(self, user_id: UUID) -> bool:
+        entity = self.repository.find_by_id(user_id)
+        if entity is None:
+            return False
+        if entity.status == UserStatus.ACTIVE:
+            return True
+        if entity.status != UserStatus.INACTIVE:
+            raise ValueError("No se puede activar un usuario bloqueado o suspendido")
+        entity.status = UserStatus.ACTIVE
+        self.repository.save(entity)
+        return True
 
     def get_user_by_id(
             self,

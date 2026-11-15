@@ -3,7 +3,7 @@ from uuid import uuid7
 
 import pytest
 
-from permissions.exceptions import MissingPermissionsError
+from permissions.exceptions import MissingPermissionsError, PermissionNotFoundError
 from permissions.models import PermissionEntity, PermissionTarget
 from permissions.repository import PermissionRepository
 from permissions.service import PermissionService
@@ -34,7 +34,7 @@ def test_get_by_name_returns_permission(permission_service_mock, permission_repo
 def test_get_by_name_rejects_missing_permission(permission_service_mock, permission_repository_mock):
     permission_repository_mock.find_by_name.return_value = None
 
-    with pytest.raises(ValueError, match="El permiso no existe"):
+    with pytest.raises(PermissionNotFoundError, match="No se encontró un permiso"):
         permission_service_mock.get_by_name("unknown")
 
 
@@ -49,7 +49,7 @@ def test_get_all_deduplicates_names(permission_service_mock, permission_reposito
 def test_get_all_rejects_missing_name(permission_service_mock, permission_repository_mock):
     permission_repository_mock.find_by_names.return_value = []
 
-    with pytest.raises(ValueError, match="Uno o más permisos no existen"):
+    with pytest.raises(MissingPermissionsError, match="Uno o más permisos no existen"):
         permission_service_mock.get_all(["unknown"])
 
 

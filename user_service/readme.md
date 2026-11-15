@@ -49,7 +49,7 @@ Requiere un token de un admin con el permiso `admins.create`. Recibe un JSON `Ad
 
 ### Inicio de sesión y claves públicas
 
-`POST /auth/login/credentials` es público. Recibe `email`, `password` y `principal_type` (`user` o `admin`) en JSON, y devuelve `access_token` y `token_type: bearer`. El JWT incluye el identificador, tipo de principal y nombres de sus permisos. Los endpoints protegidos usan `Authorization: Bearer <token>` y verifican tipo de principal y permiso.
+Los logins por credenciales son públicos y tienen contratos separados. `POST /auth/login/credentials/user` recibe `email`, `password` y `mac_id` en JSON; `mac_id` debe coincidir con el `mac_address` del registro. `POST /auth/login/credentials/admin` recibe solo `email` y `password`. Ambos devuelven `access_token` y `token_type: bearer`. El JWT incluye el identificador, tipo de principal y nombres de sus permisos. Los endpoints protegidos usan `Authorization: Bearer <token>` y verifican tipo de principal y permiso.
 
 `GET /.well-known/jwks.json` es público y expone **solo la clave pública** RSA en JWKS (`kty`, `kid`, `use`, `alg`, `n`, `e`) para que otros servicios validen los JWT.
 

@@ -1,4 +1,5 @@
 import logging
+import re
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from jwt import InvalidTokenError
@@ -12,7 +13,8 @@ log = logging.getLogger(__name__)
 
 PUBLIC_PATHS = {
     "/.well-known/jwks.json",
-    "/auth/login/credentials",
+    "/auth/login/credentials/user",
+    "/auth/login/credentials/admin",
     "/auth/login/face",
     "/auth/register/user",
     "/docs",
@@ -37,7 +39,10 @@ async def handle_token(
         request:Request,
         call_next
 ):
-    if request.url.path in PUBLIC_PATHS:
+    if request.url.path in PUBLIC_PATHS or (
+        request.method == "PATCH"
+        and re.fullmatch(r"/auth/users/[^/]+/verify", request.url.path)
+    ):
         return await call_next(request)
     authorization = request.headers.get("Authorization","")
     schema , _ , token = authorization.partition(" ")

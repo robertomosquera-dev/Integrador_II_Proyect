@@ -9,7 +9,7 @@ from admins.models import AdminStatus
 from admins.schemas import AdminRequest, AdminUpdate
 from admins.service import AdminService
 from auth.exceptions import AuthenticationError
-from auth.schemas import LoginRequest
+from auth.schemas import AdminLoginRequest, UserLoginRequest
 from auth.service import AuthService
 from permissions.models import PermissionEntity, PermissionTarget
 from permissions.repository import PermissionRepository
@@ -43,8 +43,12 @@ def create_admin(admin_service: AdminService):
     ))
 
 
-def login_request(email: str, principal_type: str, password: str = PASSWORD):
-    return LoginRequest(email=email, password=password, principal_type=principal_type)
+def user_login_request(email: str, password: str = PASSWORD, mac_id: str = "unknown-device"):
+    return UserLoginRequest(email=email, password=password, mac_id=mac_id)
+
+
+def admin_login_request(email: str, password: str = PASSWORD):
+    return AdminLoginRequest(email=email, password=password)
 
 
 def test_user_login_returns_token_with_permissions(
@@ -53,9 +57,10 @@ def test_user_login_returns_token_with_permissions(
     permission_repository: PermissionRepository,
 ):
     user = create_user(user_service)
+    user_service.activate_user(user.id)
     permission_repository.find_permissions_by_id = Mock(return_value=["users.read"])
 
-    token = auth_service.login(login_request(user.email, "user"))
+    token = auth_service.login_user(user_login_request(user.email, mac_id=user.mac_address))
     payload = verify_access_token(token)
 
     assert payload.subject_id == user.id
@@ -73,7 +78,7 @@ def test_admin_login_returns_token_with_permissions(
     admin = create_admin(admin_service)
     permission_repository.find_permissions_by_id = Mock(return_value=["admins.read"])
 
-    token = auth_service.login(login_request(admin.email, "admin"))
+    token = auth_service.login_admin(admin_login_request(admin.email))
     payload = verify_access_token(token)
 
     assert payload.subject_id == admin.id
@@ -89,7 +94,10 @@ def test_login_rejects_unknown_email(
     principal_type: str,
 ):
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login(login_request("unknown@example.com", principal_type))
+        if principal_type == "user":
+            auth_service.login_user(user_login_request("unknown@example.com"))
+        else:
+            auth_service.login_admin(admin_login_request("unknown@example.com"))
 
 
 def test_user_login_rejects_wrong_password(
@@ -99,7 +107,18 @@ def test_user_login_rejects_wrong_password(
     user = create_user(user_service)
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login(login_request(user.email, "user", "ClaveIncorrecta123!"))
+        auth_service.login_user(user_login_request(user.email, "ClaveIncorrecta123!", user.mac_address))
+
+
+def test_user_login_rejects_another_device(
+    auth_service: AuthService,
+    user_service: UserService,
+):
+    user = create_user(user_service)
+    user_service.activate_user(user.id)
+
+    with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
+        auth_service.login_user(user_login_request(user.email, mac_id="otro-dispositivo"))
 
 
 def test_admin_login_rejects_wrong_password(
@@ -109,7 +128,7 @@ def test_admin_login_rejects_wrong_password(
     admin = create_admin(admin_service)
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login(login_request(admin.email, "admin", "ClaveIncorrecta123!"))
+        auth_service.login_admin(admin_login_request(admin.email, "ClaveIncorrecta123!"))
 
 
 @pytest.mark.parametrize("status", [
@@ -123,10 +142,13 @@ def test_user_login_rejects_non_active_status(
     status: UserStatus,
 ):
     user = create_user(user_service)
-    user_service.change_status(user.id, status)
+    if status == UserStatus.SUSPENDED:
+        user_service.activate_user(user.id)
+    if status != UserStatus.INACTIVE:
+        user_service.change_status(user.id, status)
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login(login_request(user.email, "user"))
+        auth_service.login_user(user_login_request(user.email, mac_id=user.mac_address))
 
 
 def test_admin_login_rejects_inactive_status(
@@ -140,7 +162,7 @@ def test_admin_login_rejects_inactive_status(
     )
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login(login_request(admin.email, "admin"))
+        auth_service.login_admin(admin_login_request(admin.email))
 
 
 def test_face_login_returns_user_token_with_permissions(
@@ -158,6 +180,7 @@ def test_face_login_returns_user_token_with_permissions(
     db_session.flush()
 
     user = auth_service.register_user(registration_request, registration_photo, b"")
+    auth_service.user_service.activate_user(user.id)
     token = auth_service.login_face_user(
         registration_request.mac_address,
         registration_photo,
@@ -180,7 +203,7 @@ def test_face_login_rejects_inactive_user(
     user_service: UserService,
 ):
     user = create_user(user_service)
-    user_service.change_status(user.id, UserStatus.INACTIVE)
+    assert user.status == UserStatus.INACTIVE
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
         auth_service.login_face_user(user.mac_address, b"invalid", b"")
@@ -192,7 +215,8 @@ def test_face_login_rejects_low_similarity(
     registration_photo: bytes,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    auth_service.register_user(registration_request, registration_photo, b"")
+    user = auth_service.register_user(registration_request, registration_photo, b"")
+    auth_service.user_service.activate_user(user.id)
     recognizer = Mock()
     recognizer.match.return_value = 0.45
     monkeypatch.setattr("auth.service.reconocedor", recognizer)

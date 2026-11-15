@@ -2,7 +2,7 @@ from uuid import UUID
 import cv2
 import numpy as np
 from biometrics.landing_models import detector,reconocedor
-from biometrics.utils import generar_embedding
+from biometrics.utils import generar_embedding, redimension_imagen
 from admins.models import AdminEntity, AdminStatus
 from admins.repository import AdminRepository
 from admins.schemas import AdminRequest, AdminResponse
@@ -19,6 +19,7 @@ from .exceptions import AuthenticationError
 from .schemas import LoginRequest
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
+FACE_COSINE_THRESHOLD = 0.363
 
 class AuthService:
     def __init__(
@@ -83,13 +84,8 @@ class AuthService:
         # =====================================
         # 4. REDIMENSIONAMOS LA IMAGEN
         # =====================================
-        escala = min(1.0,640/max(alto,ancho))
-        if escala < 1 :
-            image = cv2.resize(
-                image,None,
-                fx=escala,fy=escala,
-                interpolation=cv2.INTER_AREA,
-            )
+
+        image = redimension_imagen(alto, ancho,image)
 
         alto,ancho = image.shape[:2]
         detector.setInputSize((ancho,alto))
@@ -131,7 +127,124 @@ class AuthService:
             embedding=embedding_list
         )
 
+        if save_user is None:
+            raise AuthenticationError("No se pudo crear correctamente al usuario")
+
         return save_user
+
+    def login_face_user(
+            self,
+            mac_id:str,
+            face: bytes,
+            face_video: bytes,
+    ) -> str:
+
+        # =====================================
+        # 1. PRUEBA DE VIDA (PENDIENTE)
+        # =====================================
+
+        # Aquí integraremos MiniFASNetV2 + MediaPipe
+        # para evaluar el video.
+        #
+        # Por ahora NO está implementada.
+        # No habilitar registro biométrico real
+        # hasta completar esta validación.
+
+        # =====================================
+        # 2. BUSCAR AL USUARIO
+        # =====================================
+
+        user = self.user_repository.find_by_mac(mac_id)
+
+        if user is None or user.status != UserStatus.ACTIVE:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        if len(user.embedding) != 128:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        embedding_entity = np.asarray(
+            user.embedding,
+            dtype=np.float32
+        ).reshape(1,128)
+
+        if not np.isfinite(embedding_entity).all():
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        # =====================================
+        # 3. DECODIFICAR FOTOGRAFÍA
+        # =====================================
+        if not face:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        buffer = np.frombuffer(
+            face,
+            dtype=np.uint8
+        )
+
+        image = cv2.imdecode(
+            buffer,
+            cv2.IMREAD_COLOR
+        )
+
+        if image is None:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        # =====================================
+        # 4. DETECTAR ROSTRO
+        # =====================================
+
+        alto, ancho = image.shape[:2]
+
+        # =====================================
+        # 5. REDIMENSIONAMOS LA IMAGEN
+        # =====================================
+
+        image = redimension_imagen(alto, ancho, image)
+
+        alto, ancho = image.shape[:2]
+        detector.setInputSize((ancho, alto))
+
+        _, rostros = detector.detect(image)
+
+        if rostros is None or len(rostros) == 0:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        if len(rostros) != 1:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        rostro = rostros[0]
+
+        # =====================================
+        # 6. GENERAR EMBEDDING
+        # =====================================
+
+        embedding = generar_embedding(
+            image,
+            rostro,
+            reconocedor
+        )
+
+        embedding = np.asarray(embedding, dtype=np.float32)
+        if embedding.size != 128 or not np.isfinite(embedding).all():
+            raise AuthenticationError("No se pudo iniciar sesión")
+        embedding = embedding.reshape(1, 128)
+
+        similitud = reconocedor.match(
+            embedding_entity,
+            embedding,
+            cv2.FaceRecognizerSF_FR_COSINE
+        )
+
+        if not np.isfinite(similitud) or similitud < FACE_COSINE_THRESHOLD:
+            raise AuthenticationError("No se pudo iniciar sesión")
+
+        permissions = self.permission_repository.find_permissions_by_id(user.id, "user")
+        return create_access_token(
+            subject=user.id,
+            principal_type="user",
+            names=f"{user.names} {user.surnames}",
+            permissions=permissions,
+        )
 
     def login(self, request: LoginRequest) -> str:
 

@@ -78,20 +78,8 @@ def register_user(
     face_video: Annotated[bytes, File()],
     service: AuthServiceDep,
 ) -> UserResponse:
-    try:
-        user_data = UserRequest.model_validate_json(request)
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=exc.errors(include_context=False),
-        ) from exc
-
+    user_data = UserRequest.model_validate_json(request)
     user = service.register_user(user_data, face, face_video)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="El registro de usuarios aún no está implementado",
-        )
     return user
 
 

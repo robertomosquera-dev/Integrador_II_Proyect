@@ -138,6 +138,7 @@ class AuthService:
             mac_id:str,
             face: bytes,
             face_video: bytes,
+            jti:str
     ) -> str:
 
         # =====================================
@@ -245,15 +246,16 @@ class AuthService:
             principal_type="user",
             names=f"{user.names} {user.surnames}",
             permissions=permissions,
+            jti=jti
         )
 
-    def login_user(self, request: UserLoginRequest) -> str:
+    def login_user(self, request: UserLoginRequest, jti: str) -> str:
         entity = self.user_validate(
             str(request.email),
             request.password,
             request.mac_id,
         )
-        return self._create_login_token(entity, "user")
+        return self._create_login_token(entity, "user", jti=jti)
 
     def login_admin(self, request: AdminLoginRequest) -> str:
         entity = self.admin_validate(str(request.email), request.password)
@@ -263,6 +265,7 @@ class AuthService:
         self,
         entity: UserEntity | AdminEntity,
         principal_type: Literal["user", "admin"],
+        jti: str | None = None,
     ) -> str:
         subject_id = entity.id
 
@@ -279,6 +282,7 @@ class AuthService:
             principal_type=principal_type,
             names=f"{entity.names} {entity.surnames}",
             permissions=permissions,
+            jti=jti,
         )
 
     def user_validate(

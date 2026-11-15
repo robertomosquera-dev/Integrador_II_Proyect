@@ -1,4 +1,6 @@
 from typing import Literal
+from datetime import datetime
+from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -33,6 +35,13 @@ class PublicJWK(BaseModel):
     alg: Literal["RS256"] = "RS256"
     n: str
     e: str
+
+class SessionJWT(BaseModel):
+    user_id: UUID
+    full_name: str
+    jti: str
+    expires_at: datetime
+    is_revoked: bool = False
 
 
 class JWKSResponse(BaseModel):

@@ -142,6 +142,7 @@ def test_user_credentials_login_requires_mac_id(
 
 def test_user_credentials_login_rejects_wrong_mac_id(
     auth_client: TestClient,
+    fake_redis,
     user_service: UserService,
     registration_request: UserRequest,
 ):
@@ -155,6 +156,7 @@ def test_user_credentials_login_rejects_wrong_mac_id(
 
     assert response.status_code == 401
     assert "access_token" not in response.json()
+    assert fake_redis.values == {}
 
 
 def test_verify_unknown_user_returns_404(auth_client: TestClient):

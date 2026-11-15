@@ -22,3 +22,4 @@ class UserRepository:
     def find_by_mac(self, mac:str) -> UserEntity | None:
         statement = select(UserEntity).where(UserEntity.mac_address == mac)
         return self.session.execute(statement).scalars().one_or_none()
+

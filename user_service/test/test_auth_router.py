@@ -1,3 +1,6 @@
+import json
+from datetime import datetime, timezone
+from time import time
 from uuid import UUID, uuid7
 
 from fastapi.testclient import TestClient
@@ -19,12 +22,14 @@ from users.service import UserService
 
 def test_user_credentials_login_through_its_public_endpoint(
     auth_client: TestClient,
+    fake_redis,
     user_service: UserService,
     registration_request: UserRequest,
 ):
     user = user_service.save_user(registration_request, [0.0] * 128)
     user_service.activate_user(user.id)
 
+    before = int(time())
     response = auth_client.post(
         "/auth/login/credentials/user",
         json={
@@ -33,15 +38,25 @@ def test_user_credentials_login_through_its_public_endpoint(
             "mac_id": user.mac_address,
         },
     )
+    after = int(time())
 
     assert response.status_code == 200, response.text
     payload = verify_access_token(response.json()["access_token"])
     assert payload.subject_id == user.id
     assert payload.principal_type == "user"
+    session = json.loads(fake_redis.values[f"session-{payload.jti}"])
+    assert session["user_id"] == str(user.id)
+    assert session["full_name"] == f"{user.names} {user.surnames}"
+    assert session["jti"] == payload.jti
+    assert datetime.fromisoformat(session["expires_at"]) == datetime.fromtimestamp(payload.exp, timezone.utc)
+    assert session["is_revoked"] is False
+    assert set(session) == {"user_id", "full_name", "jti", "expires_at", "is_revoked"}
+    assert payload.exp - after <= fake_redis.ttls[f"session-{payload.jti}"] <= payload.exp - before
 
 
 def test_admin_credentials_login_through_its_public_endpoint(
     auth_client: TestClient,
+    fake_redis,
     admin_service: AdminService,
 ):
     request = AdminRequest(
@@ -61,6 +76,7 @@ def test_admin_credentials_login_through_its_public_endpoint(
     payload = verify_access_token(response.json()["access_token"])
     assert payload.subject_id == admin.id
     assert payload.principal_type == "admin"
+    assert fake_redis.values == {}
 
 
 def test_credentials_endpoints_reject_fields_from_other_contract(
@@ -91,6 +107,7 @@ def test_credentials_endpoints_reject_fields_from_other_contract(
 def test_register_admin_creates_admin_through_http(
     auth_service: AuthService,
     db_session: Session,
+    fake_redis,
 ):
     app.dependency_overrides[get_auth_service] = lambda: auth_service
 
@@ -139,6 +156,7 @@ def test_register_admin_creates_admin_through_http(
 
 def test_face_login_after_registration_through_http(
     auth_client: TestClient,
+    fake_redis,
     user_service: UserService,
     registration_request: UserRequest,
     registration_photo: bytes,
@@ -163,6 +181,7 @@ def test_face_login_after_registration_through_http(
     assert registration.status_code == 201, registration.text
     user_service.activate_user(UUID(registration.json()["id"]))
 
+    before = int(time())
     login = auth_client.post(
         "/auth/login/face",
         data={"mac_id": registration_request.mac_address},
@@ -172,16 +191,26 @@ def test_face_login_after_registration_through_http(
         },
     )
 
+    after = int(time())
     assert login.status_code == 200, login.text
     assert login.json()["token_type"] == "bearer"
     payload = verify_access_token(login.json()["access_token"])
     assert payload.subject_id == UUID(registration.json()["id"])
     assert payload.principal_type == "user"
     assert permission.name in payload.permissions
+    session = json.loads(fake_redis.values[f"session-{payload.jti}"])
+    assert session["user_id"] == str(UUID(registration.json()["id"]))
+    assert session["full_name"] == f"{registration_request.names} {registration_request.surnames}"
+    assert session["jti"] == payload.jti
+    assert datetime.fromisoformat(session["expires_at"]) == datetime.fromtimestamp(payload.exp, timezone.utc)
+    assert session["is_revoked"] is False
+    assert set(session) == {"user_id", "full_name", "jti", "expires_at", "is_revoked"}
+    assert payload.exp - after <= fake_redis.ttls[f"session-{payload.jti}"] <= payload.exp - before
 
 
 def test_face_login_rejects_unknown_mac_through_http(
     auth_client: TestClient,
+    fake_redis,
     registration_photo: bytes,
 ):
     response = auth_client.post(
@@ -194,6 +223,7 @@ def test_face_login_rejects_unknown_mac_through_http(
     )
 
     assert response.status_code == 401, response.text
+    assert fake_redis.values == {}
 
 
 def test_face_login_rejects_different_person_through_http(

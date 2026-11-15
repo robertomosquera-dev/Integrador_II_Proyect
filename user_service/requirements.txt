@@ -14,3 +14,4 @@ onnxruntime
 mediapipe
 numpy
 redis
+booktype

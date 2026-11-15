@@ -8,6 +8,7 @@ class AccessTokenPayload(BaseModel):
     model_config = ConfigDict(strict=True)
 
     sub: str
+    jti: str
     principal_type: Literal["user", "admin"]
     names: str = Field(min_length=1)
     permissions: list[str]

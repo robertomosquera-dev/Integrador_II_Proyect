@@ -5,7 +5,11 @@ from permissions.router import router as permission_router
 from users.router import router as user_router
 from middleware import handle_errors, handle_token
 from fastapi.middleware.cors import CORSMiddleware
-app = FastAPI()
+from cache import lifespan
+app = FastAPI(lifespan=lifespan)
+
+
+
 app.middleware("http")(handle_errors)
 app.middleware("http")(handle_token)
 

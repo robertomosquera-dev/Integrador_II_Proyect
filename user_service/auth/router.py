@@ -1,32 +1,46 @@
 import base64
 import hashlib
 import json
+from datetime import datetime, timezone
+from time import time
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4, uuid7
 
+from starlette.concurrency import run_in_threadpool
+
+from cache import get_redis, set_cache, list_user_sessions, revoke_user_session
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends, File, Form, HTTPException, status
 from pydantic import ValidationError
-
+from redis.asyncio import Redis
 from admins.schemas import AdminRequest, AdminResponse
 from security.dependencies import get_current_token, require_access
 from security.keys import load_public_key
-from security.tokens import ALGORITHM
+from security.tokens import ALGORITHM, verify_access_token
 from users.schemas import UserRequest, UserResponse
 from users.dependencies import get_user_service
 from users.service import UserService
-
 from .dependencies import get_auth_service
 from .exceptions import AuthenticationError
-from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest
+from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest, SessionJWT
 from .service import AuthService
-
 
 router = APIRouter(tags=["Autenticación"])
 jwks_router = APIRouter(tags=["Autenticación"])
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+@router.get("/sessions/users", response_model=list[SessionJWT], dependencies=[Depends(get_current_token), Depends(require_access("admin", "users.status.manage"))])
+async def get_user_sessions(redis: Annotated[Redis, Depends(get_redis)]) -> list[SessionJWT]:
+    return [SessionJWT.model_validate(value) for value in await list_user_sessions(redis)]
+
+
+@router.delete("/sessions/users/{jti}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(get_current_token), Depends(require_access("admin", "users.status.manage"))])
+async def revoke_session(jti: UUID, redis: Annotated[Redis, Depends(get_redis)]) -> None:
+    if not await revoke_user_session(redis, str(jti)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sesión no encontrada")
 
 
 def _base64url_uint(value: int) -> str:
@@ -109,14 +123,32 @@ def verify_user(user_id: UUID, service: UserServiceDep) -> None:
     response_model=LoginResponse,
     status_code=status.HTTP_200_OK,
 )
-def login_with_face(
+async def login_with_face(
     mac_id : Annotated[str, Form(description="El mac del andrid del usuario")],
     face: Annotated[bytes, File()],
     face_video: Annotated[bytes, File()],
     service: AuthServiceDep,
+    redis : Annotated[Redis,Depends(get_redis)]
 ) -> LoginResponse:
     try:
-        token = service.login_face_user(mac_id, face, face_video)
+        jti = uuid4()
+        token = await run_in_threadpool(
+            service.login_face_user, mac_id, face, face_video, jti=str(jti)
+        )
+        payload = verify_access_token(token)
+        session = SessionJWT(
+            user_id=UUID(payload.sub),
+            full_name=payload.names,
+            jti=payload.jti,
+            expires_at=datetime.fromtimestamp(payload.exp, timezone.utc),
+        )
+        ttl = max(1, payload.exp - int(time()))
+        await set_cache(
+            redis,
+            key=f'session-{payload.jti}',
+            value=session.model_dump(mode="json"),
+            ttl=ttl
+        )
     except AuthenticationError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -129,12 +161,28 @@ def login_with_face(
     response_model=LoginResponse,
     status_code=status.HTTP_200_OK,
 )
-def login_user_with_credentials(
+async def login_user_with_credentials(
     request: UserLoginRequest,
     service: AuthServiceDep,
+    redis: Annotated[Redis, Depends(get_redis)],
 ) -> LoginResponse:
     try:
-        token = service.login_user(request)
+        jti = uuid4()
+        token = await run_in_threadpool(service.login_user, request, jti=str(jti))
+        payload = verify_access_token(token)
+        session = SessionJWT(
+            user_id=UUID(payload.sub),
+            full_name=payload.names,
+            jti=payload.jti,
+            expires_at=datetime.fromtimestamp(payload.exp, timezone.utc),
+        )
+        ttl = max(1, payload.exp - int(time()))
+        await set_cache(
+            redis,
+            key=f"session-{payload.jti}",
+            value=session.model_dump(mode="json"),
+            ttl=ttl,
+        )
     except AuthenticationError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

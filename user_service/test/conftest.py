@@ -1,6 +1,8 @@
 import pytest
 import cv2
 import numpy as np
+import cache
+import json
 from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -95,7 +97,48 @@ def auth_service(
 
 
 @pytest.fixture
-def auth_client(auth_service: AuthService):
+def fake_redis(monkeypatch: pytest.MonkeyPatch):
+    class FakeRedis:
+        def __init__(self):
+            self.values: dict[str, str] = {}
+            self.ttls: dict[str, int] = {}
+
+        async def ping(self):
+            return True
+
+        async def set(self, key: str, value: str, ex: int):
+            self.values[key] = value
+            self.ttls[key] = ex
+
+        async def get(self, key: str):
+            return self.values.get(key)
+
+        async def scan_iter(self, match: str):
+            for key in list(self.values):
+                if key.startswith("session-"):
+                    yield key
+
+        async def eval(self, script: str, count: int, key: str, jti: str):
+            value = self.values.get(key)
+            if not value:
+                return 0
+            session = json.loads(value)
+            if not all(k in session for k in ("user_id", "full_name", "expires_at")) or session.get("jti") != jti or session.get("is_revoked") is True or session.get("principal_type", "user") != "user":
+                return 0
+            session["is_revoked"] = True
+            self.values[key] = json.dumps(session)
+            return 1
+
+        async def aclose(self):
+            pass
+
+    redis = FakeRedis()
+    monkeypatch.setattr(cache, "Redis", lambda **_kwargs: redis)
+    return redis
+
+
+@pytest.fixture
+def auth_client(auth_service: AuthService, fake_redis):
     app.dependency_overrides[get_auth_service] = lambda: auth_service
     app.dependency_overrides[get_user_service] = lambda: auth_service.user_service
     try:

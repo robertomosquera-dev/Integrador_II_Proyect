@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from exception_handlers import ExceptionHandlers, ErrorResponse
 from security.tokens import verify_access_token
+from cache import get_cache
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,10 @@ async def handle_token(
         principal = verify_access_token(token)
     except (InvalidTokenError, ValidationError):
         return unauthorized_response("Token inválido o expirado")
+    if principal.principal_type == "user":
+        session = await get_cache(request.app.state.redis, f"session-{principal.jti}")
+        if session and session.get("is_revoked", False):
+            return unauthorized_response("Token revocado")
     request.state.principal = principal
     return await call_next(request)
 

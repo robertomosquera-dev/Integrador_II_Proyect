@@ -66,7 +66,6 @@ def register_admin(
 
 
 
-#Falta logica aqui
 @router.post(
     "/register/user",
     response_model=UserResponse,
@@ -82,6 +81,25 @@ def register_user(
     user = service.register_user(user_data, face, face_video)
     return user
 
+@router.post(
+    '/login/face',
+    response_model=LoginResponse,
+    status_code=status.HTTP_200_OK,
+)
+def login_with_face(
+    mac_id : Annotated[str, Form(description="El mac del andrid del usuario")],
+    face: Annotated[bytes, File()],
+    face_video: Annotated[bytes, File()],
+    service: AuthServiceDep,
+) -> LoginResponse:
+    try:
+        token = service.login_face_user(mac_id, face, face_video)
+    except AuthenticationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No se pudo iniciar sesión",
+        ) from exc
+    return LoginResponse(access_token=token)
 
 @router.post(
     "/login/credentials",

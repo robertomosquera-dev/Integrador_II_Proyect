@@ -17,8 +17,6 @@ if env_local_path.exists():
 else:
     load_dotenv(env_path)
 
-print(env_local_path)
-
 ALGORITHM = "RS256"
 ISSUER = os.environ["ISSUER"]
 AUDIENCE = os.environ["AUDIENCE"]

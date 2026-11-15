@@ -13,6 +13,7 @@ log = logging.getLogger(__name__)
 PUBLIC_PATHS = {
     "/.well-known/jwks.json",
     "/auth/login/credentials",
+    "/auth/login/face",
     "/auth/register/user",
     "/docs",
     "/docs/oauth2-redirect",

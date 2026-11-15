@@ -133,6 +133,22 @@ def registration_photo() -> bytes:
     return path.read_bytes()
 
 
+@pytest.fixture(scope="session")
+def different_person_photo() -> bytes:
+    path = Path(__file__).parent / "face_2.png"
+    if not path.is_file():
+        pytest.skip("Añade una foto de otra persona en test/face_2.png")
+    return path.read_bytes()
+
+
+@pytest.fixture(scope="session")
+def same_person_photo() -> bytes:
+    path = Path(__file__).parent / "face_3.jpg"
+    if not path.is_file():
+        pytest.skip("Añade otra foto del usuario en test/face_3.jpg")
+    return path.read_bytes()
+
+
 @pytest.fixture
 def admin_repository(db_session: Session) -> AdminRepository:
     return AdminRepository(db_session)

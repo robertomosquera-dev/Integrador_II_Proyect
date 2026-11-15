@@ -19,7 +19,7 @@ from .exceptions import AuthenticationError
 from .schemas import LoginRequest
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
-FACE_COSINE_THRESHOLD = 0.363
+FACE_COSINE_THRESHOLD = 0.50
 
 class AuthService:
     def __init__(

@@ -194,7 +194,7 @@ def test_face_login_rejects_low_similarity(
 ):
     auth_service.register_user(registration_request, registration_photo, b"")
     recognizer = Mock()
-    recognizer.match.return_value = 0.1
+    recognizer.match.return_value = 0.45
     monkeypatch.setattr("auth.service.reconocedor", recognizer)
     monkeypatch.setattr(
         "auth.service.generar_embedding",

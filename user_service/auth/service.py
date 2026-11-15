@@ -1,7 +1,8 @@
 from uuid import UUID
-
-from fastapi import UploadFile
-
+import cv2
+import numpy as np
+from biometrics.landing_models import detector,reconocedor
+from biometrics.utils import generar_embedding
 from admins.models import AdminEntity, AdminStatus
 from admins.repository import AdminRepository
 from admins.schemas import AdminRequest, AdminResponse
@@ -12,6 +13,7 @@ from security.tokens import create_access_token
 from users.models import UserEntity, UserStatus
 from users.repository import UserRepository
 from users.schemas import UserRequest, UserResponse
+from users.service import UserService
 
 from .exceptions import AuthenticationError
 from .schemas import LoginRequest
@@ -25,11 +27,13 @@ class AuthService:
         admin_repository: AdminRepository,
         admin_service: AdminService,
         permission_repository: PermissionRepository,
+        user_service: UserService,
     ):
         self.user_repository = user_repository
         self.admin_repository = admin_repository
         self.permission_repository = permission_repository
         self.admin_service = admin_service
+        self.user_service = user_service
 
     def register_admin(self,request:AdminRequest) -> AdminResponse:
         admin = self.admin_service.save_admin(request)
@@ -41,7 +45,93 @@ class AuthService:
         face: bytes,
         face_video: bytes,
     ) -> UserResponse:
-        pass
+
+        # =====================================
+        # 1. PRUEBA DE VIDA (PENDIENTE)
+        # =====================================
+
+        # Aquí integraremos MiniFASNetV2 + MediaPipe
+        # para evaluar el video.
+        #
+        # Por ahora NO está implementada.
+        # No habilitar registro biométrico real
+        # hasta completar esta validación.
+
+
+        # =====================================
+        # 2. DECODIFICAR FOTOGRAFÍA
+        # =====================================
+        buffer = np.frombuffer(
+            face,
+            dtype=np.uint8
+        )
+
+        image = cv2.imdecode(
+            buffer,
+            cv2.IMREAD_COLOR
+        )
+
+        if image is None:
+            raise ValueError("No se puedo cargar correctamente el rosotro")
+
+        # =====================================
+        # 3. DETECTAR ROSTRO
+        # =====================================
+
+        alto,ancho = image.shape[:2]
+
+        # =====================================
+        # 4. REDIMENSIONAMOS LA IMAGEN
+        # =====================================
+        escala = min(1.0,640/max(alto,ancho))
+        if escala < 1 :
+            image = cv2.resize(
+                image,None,
+                fx=escala,fy=escala,
+                interpolation=cv2.INTER_AREA,
+            )
+
+        alto,ancho = image.shape[:2]
+        detector.setInputSize((ancho,alto))
+
+        _ , rostros = detector.detect(image)
+
+        if rostros is None or len(rostros) == 0:
+            raise ValueError("No se detectó ningún rostro")
+
+        if len(rostros) != 1:
+            raise ValueError(
+                "Solo se permite un rostro en la imagen"
+            )
+
+        rostro = rostros[0]
+
+        # =====================================
+        # 5. GENERAR EMBEDDING
+        # =====================================
+
+        embedding = generar_embedding(
+            image,
+            rostro,
+            reconocedor
+        )
+
+        embedding_list = (
+            np.asarray(embedding, dtype=np.float32)
+            .reshape(-1)
+            .tolist()
+        )
+
+        # =====================================
+        # 5. GUARDAR USUARIO
+        # =====================================
+
+        save_user = self.user_service.save_user(
+            user=request,
+            embedding=embedding_list
+        )
+
+        return save_user
 
     def login(self, request: LoginRequest) -> str:
 

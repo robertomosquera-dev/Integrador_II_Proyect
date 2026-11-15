@@ -1,9 +1,12 @@
 import pytest
 from unittest.mock import Mock
+from uuid import uuid7
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from permissions.models import PermissionEntity, PermissionTarget
 from security.passwords import verify_password
-from users.models import UserEntity, UserStatus
+from users.models import UserEntity, UserPermissionEntity, UserStatus
 from users.schemas import UserRequest, UserResponse
 from users.service import UserService
 
@@ -19,7 +22,7 @@ def create_user(service: UserService) -> UserResponse:
         document="77533368",
     )
 
-    return service.save_user(request)
+    return service.save_user(request, [0.0] * 128)
 
 
 def test_new_user_is_active(user_service: UserService):
@@ -37,8 +40,8 @@ def test_save_user_hashes_password(user_service: UserService, db_session: Sessio
     assert not verify_password("OtraClave123!", entity.password_hash)
 
 
-def test_save_user_passes_permission_names(user_service: UserService):
-    user_service.permission_service.assign_to_user = Mock()
+def test_save_user_assigns_all_user_permissions(user_service: UserService):
+    user_service.permission_service.assign_to_user_all = Mock()
     request = UserRequest(
         names="Roberto Alonso",
         surnames="Mosquera Perales",
@@ -47,15 +50,35 @@ def test_save_user_passes_permission_names(user_service: UserService):
         phone="999999999",
         mac_address="device_01",
         document="77533368",
-        permissions=["users.read", "users.write"],
     )
 
-    saved_user = user_service.save_user(request)
+    saved_user = user_service.save_user(request, [0.0] * 128)
 
-    user_service.permission_service.assign_to_user.assert_called_once_with(
-        user_id=saved_user.id,
-        permission_names=request.permissions,
+    user_service.permission_service.assign_to_user_all.assert_called_once_with(saved_user.id)
+
+
+def test_save_user_assigns_only_user_permissions(
+    user_service: UserService,
+    db_session: Session,
+):
+    user_permission = PermissionEntity(
+        id=uuid7(), name=f"users.test.{uuid7()}", target=PermissionTarget.USER
     )
+    admin_permission = PermissionEntity(
+        id=uuid7(), name=f"admins.test.{uuid7()}", target=PermissionTarget.ADMIN
+    )
+    db_session.add_all([user_permission, admin_permission])
+    db_session.flush()
+
+    user = create_user(user_service)
+    assigned_ids = set(db_session.scalars(
+        select(UserPermissionEntity.permission_id).where(
+            UserPermissionEntity.user_id == user.id
+        )
+    ))
+
+    assert user_permission.id in assigned_ids
+    assert admin_permission.id not in assigned_ids
 
 
 def test_suspend_active_user(user_service: UserService):

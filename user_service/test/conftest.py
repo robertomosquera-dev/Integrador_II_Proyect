@@ -1,6 +1,11 @@
 import pytest
-from sqlalchemy import create_engine
+import cv2
+import numpy as np
+from pathlib import Path
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
+from uuid import uuid7
 from database import engine,Base
 from admins.models import AdminEntity
 from users.models import UserEntity
@@ -13,12 +18,28 @@ from admins.repository import AdminRepository
 from permissions.service import PermissionService
 from permissions.repository import PermissionRepository
 from auth.service import AuthService
+from auth.dependencies import get_auth_service
+from main import app
+from users.schemas import UserRequest
 
 @pytest.fixture(scope="session")
 def test_engine():
     url_test = engine.url.set(database='user_service_test')
     if engine.url.database == url_test.database:
         raise RuntimeError("La base de datos de pruebas debe ser distinta a la de desarrollo")
+
+    maintenance_engine = create_engine(engine.url, isolation_level="AUTOCOMMIT")
+    try:
+        with maintenance_engine.connect() as connection:
+            exists = connection.scalar(
+                text("SELECT 1 FROM pg_database WHERE datname = :database_name"),
+                {"database_name": url_test.database},
+            )
+            if not exists:
+                connection.exec_driver_sql("CREATE DATABASE user_service_test")
+    finally:
+        maintenance_engine.dispose()
+
     testing_engine = create_engine(
         url_test,
         pool_pre_ping=True
@@ -67,8 +88,49 @@ def auth_service(
     admin_repository: AdminRepository,
     admin_service: AdminService,
     permission_repository: PermissionRepository,
+    user_service: UserService,
 ) -> AuthService:
-    return AuthService(user_repository, admin_repository, admin_service, permission_repository)
+    return AuthService(user_repository, admin_repository, admin_service, permission_repository, user_service)
+
+
+@pytest.fixture
+def auth_client(auth_service: AuthService):
+    app.dependency_overrides[get_auth_service] = lambda: auth_service
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def registration_request() -> UserRequest:
+    unique_id = uuid7()
+    return UserRequest(
+        names="Usuario",
+        surnames="De Prueba",
+        email=f"registro-{unique_id}@example.com",
+        password="ClaveDePrueba123!",
+        phone="999999999",
+        mac_address=f"device-{unique_id}",
+        document=str(unique_id.int)[:10],
+    )
+
+
+@pytest.fixture
+def registration_image() -> bytes:
+    image = np.zeros((320, 320, 3), dtype=np.uint8)
+    encoded, buffer = cv2.imencode(".png", image)
+    assert encoded
+    return buffer.tobytes()
+
+
+@pytest.fixture(scope="session")
+def registration_photo() -> bytes:
+    path = Path(__file__).parent / "face.jpg"
+    if not path.is_file():
+        pytest.skip("Añade una foto con un rostro en test/face.jpg")
+    return path.read_bytes()
 
 
 @pytest.fixture

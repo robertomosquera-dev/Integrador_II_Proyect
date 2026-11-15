@@ -1,39 +1,42 @@
 from uuid import UUID, uuid7
 
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from admins.models import AdminEntity, AdminPermissionEntity, AdminStatus
 from auth.dependencies import get_auth_service
-from auth.router import router as auth_router
 from auth.service import AuthService
+from main import app
 from security.passwords import verify_password
+from security.tokens import create_access_token
 
 
 def test_register_admin_creates_admin_through_http(
     auth_service: AuthService,
     db_session: Session,
 ):
-    app = FastAPI()
-    app.include_router(auth_router, prefix="/auth")
     app.dependency_overrides[get_auth_service] = lambda: auth_service
 
     email = f"admin-router-{uuid7()}@example.com"
     password = "ClaveDePrueba123!"
 
-    with TestClient(app) as client:
-        response = client.post(
-            "/auth/register/admin",
-            json={
-                "names": "Ana",
-                "surnames": "García",
-                "email": email,
-                "password": password,
-                "permissions": [],
-            },
-        )
+    token = create_access_token(uuid7(), "admin", "Administrador de prueba", ["admins.create"])
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/auth/register/admin",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "names": "Ana",
+                    "surnames": "García",
+                    "email": email,
+                    "password": password,
+                    "permissions": [],
+                },
+            )
+    finally:
+        app.dependency_overrides.clear()
 
     assert response.status_code == 201, response.text
     body = response.json()

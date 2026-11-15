@@ -51,18 +51,5 @@ class PermissionService:
                 permission_id=permission.id,
             )
 
-    def assign_to_user(
-            self,
-            user_id: UUID,
-            permission_names: list[str],
-    ) -> None:
-        permissions = self._get_permissions_for_target(
-            permission_names,
-            PermissionTarget.USER,
-        )
-
-        for permission in permissions:
-            self.repository.assign_to_user(
-                user_id=user_id,
-                permission_id=permission.id,
-            )
+    def assign_to_user_all(self, user_id: UUID) -> None:
+        self.repository.assign_to_user_all(user_id)

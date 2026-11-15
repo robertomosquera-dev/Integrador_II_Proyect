@@ -43,7 +43,6 @@ class UserBase(RequestSchema):
 
 
 class UserRequest(UserBase):
-    permissions: list[str] = Field(default_factory=list)
     password: str = Field(
         min_length=5,
         max_length=50,

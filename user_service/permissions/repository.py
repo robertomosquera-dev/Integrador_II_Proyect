@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from uuid import UUID
 
 from .exceptions import ExceptionPermissionsPrincipalTypes
-from .models import PermissionEntity
+from .models import PermissionEntity, PermissionTarget
 from users.models import UserPermissionEntity
 from admins.models import AdminPermissionEntity
 
@@ -35,16 +35,22 @@ class PermissionRepository:
         self.session.add(assignment)
         self.session.flush()
 
-    def assign_to_user(
+    def assign_to_user_all(
             self,
-            user_id: UUID,
-            permission_id: UUID,
+            user_id: UUID
     ) -> None:
-        assignment = UserPermissionEntity(
-            user_id=user_id,
-            permission_id=permission_id,
+        statement = (
+            select(PermissionEntity).where(PermissionEntity.target == PermissionTarget.USER)
         )
-        self.session.add(assignment)
+        permissions = list(self.session.execute(statement).scalars().all())
+        user_permissions = [
+            UserPermissionEntity(
+                user_id=user_id,
+                permission_id=permission.id,
+            )
+            for permission in permissions
+        ]
+        self.session.add_all(user_permissions)
         self.session.flush()
 
     #Confusion xd

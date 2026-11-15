@@ -3,6 +3,7 @@ from uuid import uuid7
 
 import pytest
 
+from permissions.exceptions import MissingPermissionsError
 from permissions.models import PermissionEntity, PermissionTarget
 from permissions.repository import PermissionRepository
 from permissions.service import PermissionService
@@ -73,30 +74,13 @@ def test_assign_to_admin_deduplicates_permissions(permission_service_mock, permi
     )
 
 
-def test_assign_to_user_uses_user_target(permission_service_mock, permission_repository_mock):
-    permission = make_permission("users.read", PermissionTarget.USER)
-    permission_repository_mock.find_by_names.return_value = [permission]
-    user_id = uuid7()
-
-    permission_service_mock.assign_to_user(user_id, [permission.name])
-
-    permission_repository_mock.assign_to_user.assert_called_once_with(
-        user_id=user_id, permission_id=permission.id
-    )
-
-
-@pytest.mark.parametrize("target,assign_method", [
-    (PermissionTarget.USER, "assign_to_admin"),
-    (PermissionTarget.ADMIN, "assign_to_user"),
-])
-def test_assignment_rejects_wrong_target(
-    permission_service_mock, permission_repository_mock, target, assign_method
+def test_admin_assignment_rejects_user_target(
+    permission_service_mock, permission_repository_mock
 ):
-    permission = make_permission("wrong.target", target)
+    permission = make_permission("wrong.target", PermissionTarget.USER)
     permission_repository_mock.find_by_names.return_value = [permission]
 
-    with pytest.raises(ValueError, match="no corresponde"):
-        getattr(permission_service_mock, assign_method)(uuid7(), [permission.name])
+    with pytest.raises(MissingPermissionsError, match="no corresponde"):
+        permission_service_mock.assign_to_admin(uuid7(), [permission.name])
 
     permission_repository_mock.assign_to_admin.assert_not_called()
-    permission_repository_mock.assign_to_user.assert_not_called()

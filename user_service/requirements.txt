@@ -9,3 +9,7 @@ pytest
 email-validator
 alembic
 pwdlib[argon2]
+opencv-contrib-python-headless==4.14.0.94
+onnxruntime
+mediapipe
+numpy

@@ -28,7 +28,7 @@ def create_user(user_service: UserService):
         phone="999999999",
         mac_address=f"device-{uuid7()}",
         document=str(uuid7().int)[:10],
-    ))
+    ), [0.0] * 128)
 
 
 def create_admin(admin_service: AdminService):

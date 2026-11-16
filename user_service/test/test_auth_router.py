@@ -292,6 +292,7 @@ def test_face_login_accepts_second_photo_of_same_person_through_http(
 
 def test_face_login_matches_only_its_registered_account_through_http(
     auth_client: TestClient,
+    fake_redis,
     user_service: UserService,
     registration_request: UserRequest,
     registration_photo: bytes,
@@ -331,6 +332,7 @@ def test_face_login_matches_only_its_registered_account_through_http(
     )
     assert inactive_login.status_code == 401
     assert "access_token" not in inactive_login.json()
+    fake_redis.values.pop(f"login-attempts:{accounts[2][0]}")
 
     for user_id, _ in accounts:
         assert user_service.activate_user(user_id)

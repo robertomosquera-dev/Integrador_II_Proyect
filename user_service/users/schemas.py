@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+from .models import CodeType
 
 from pydantic import (
     BaseModel,
@@ -83,3 +84,10 @@ class UserResponse(UserBase):
     status: UserStatus
     created_at: datetime
     updated_at: datetime
+
+
+class UserCode(BaseModel):
+    user_id: UUID
+    code: str
+    type: CodeType
+    is_used:bool

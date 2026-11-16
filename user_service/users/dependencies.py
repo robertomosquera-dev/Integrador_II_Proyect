@@ -6,7 +6,7 @@ from dependencies import DbSessionDep
 from permissions.dependencies import get_permission_service
 from permissions.service import PermissionService
 
-from .repository import UserRepository
+from .repository import UserRepository, CodeRepository
 from .service import UserService
 
 
@@ -25,5 +25,6 @@ def get_user_service(
         PermissionService,
         Depends(get_permission_service),
     ],
+    session: DbSessionDep,
 ) -> UserService:
-    return UserService(repository, permission_service)
+    return UserService(repository, permission_service, CodeRepository(session))

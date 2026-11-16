@@ -8,7 +8,7 @@ from uuid import UUID, uuid4, uuid7
 
 from starlette.concurrency import run_in_threadpool
 
-from cache import get_redis, set_cache, list_user_sessions, revoke_user_session
+from cache import get_redis, set_cache, list_user_sessions, revoke_user_session, login_locked, login_failed, login_succeeded
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends, File, Form, HTTPException, status
@@ -110,13 +110,23 @@ def register_user(
     "/users/{user_id}/verify",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def verify_user(user_id: UUID, service: UserServiceDep) -> None:
+def verify_user(
+        user_id: UUID,
+        code:str,
+        service: UserServiceDep
+) -> None:
     try:
-        found = service.activate_user(user_id)
+        found = service.activate_user(user_id,code)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    if not found:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="El usuario no existe")
+
+
+@router.post("/users/{user_id}/activation-code", status_code=status.HTTP_204_NO_CONTENT)
+def regenerate_activation_code(user_id: UUID, service: UserServiceDep) -> None:
+    try:
+        service.regenerate_activation_code(user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 @router.post(
     '/login/face',
@@ -130,11 +140,17 @@ async def login_with_face(
     service: AuthServiceDep,
     redis : Annotated[Redis,Depends(get_redis)]
 ) -> LoginResponse:
+    user = await run_in_threadpool(service.user_repository.find_by_mac, mac_id)
+    user_id = str(user.id) if user is not None else None
+    if user_id and await login_locked(redis, user_id):
+        raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
     try:
         jti = uuid4()
         token = await run_in_threadpool(
             service.login_face_user, mac_id, face, face_video, jti=str(jti)
         )
+        if user_id and not await login_succeeded(redis, user_id):
+            raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
         payload = verify_access_token(token)
         session = SessionJWT(
             user_id=UUID(payload.sub),
@@ -150,6 +166,8 @@ async def login_with_face(
             ttl=ttl
         )
     except AuthenticationError as exc:
+        if user_id:
+            await login_failed(redis, user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="No se pudo iniciar sesión",
@@ -166,9 +184,15 @@ async def login_user_with_credentials(
     service: AuthServiceDep,
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> LoginResponse:
+    user = await run_in_threadpool(service.user_repository.find_by_email, str(request.email))
+    user_id = str(user.id) if user is not None else None
+    if user_id and await login_locked(redis, user_id):
+        raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
     try:
         jti = uuid4()
         token = await run_in_threadpool(service.login_user, request, jti=str(jti))
+        if user_id and not await login_succeeded(redis, user_id):
+            raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
         payload = verify_access_token(token)
         session = SessionJWT(
             user_id=UUID(payload.sub),
@@ -184,6 +208,8 @@ async def login_user_with_credentials(
             ttl=ttl,
         )
     except AuthenticationError as exc:
+        if user_id:
+            await login_failed(redis, user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Credenciales inválidas o cuenta no disponible",

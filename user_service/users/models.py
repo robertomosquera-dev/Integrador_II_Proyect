@@ -10,7 +10,7 @@ from sqlalchemy import (
     Enum as SQLEnum,
     func,
     UniqueConstraint,
-    ForeignKey, CheckConstraint,REAL
+    ForeignKey, CheckConstraint, REAL, Boolean
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped,mapped_column
@@ -24,6 +24,58 @@ class UserStatus(Enum):
 class DocumentType(Enum):
     PASSPORT = 'passport'
     DNI = 'dni'
+
+class CodeType(Enum):
+    CHANGE_MAC = "change_mac"
+    VERIFIED = "verified"
+
+class UserCodeVerificationEntity(Base):
+    __tablename__ = "user_code_verification"
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "code", name="uq_user_code_per_user"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        default=uuid7
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    code: Mapped[str] = mapped_column(
+        String(5),
+        nullable=False,
+        index=True
+    )
+
+    type: Mapped[CodeType] = mapped_column(
+        SQLEnum(CodeType, name='code_type'),
+        default=CodeType.VERIFIED,
+        nullable=False
+    )
+
+    is_used: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False
+    )
+
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
 
 class UserEntity(Base):
 

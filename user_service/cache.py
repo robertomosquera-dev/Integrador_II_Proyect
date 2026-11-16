@@ -1,8 +1,35 @@
 import json
+import os
 
 from redis.asyncio import Redis
 from fastapi import FastAPI,Request
 from contextlib import asynccontextmanager
+
+LOGIN_LOCK_SECONDS = int(os.getenv("LOGIN_LOCK_SECONDS", "180"))
+
+
+async def login_locked(redis: Redis, user_id: str) -> bool:
+    value = await redis.get(f"login-attempts:{user_id}")
+    return value is not None and int(value) >= 3
+
+
+async def login_failed(redis: Redis, user_id: str) -> None:
+    key = f"login-attempts:{user_id}"
+    count = int(await redis.get(key) or 0)
+    if count >= 3:
+        return
+    count = await redis.incr(key)
+    if count == 3:
+        await redis.expire(key, LOGIN_LOCK_SECONDS)
+
+
+async def login_succeeded(redis: Redis, user_id: str) -> bool:
+    key = f"login-attempts:{user_id}"
+    count = int(await redis.get(key) or 0)
+    if count >= 3:
+        return False
+    await redis.delete(key)
+    return True
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

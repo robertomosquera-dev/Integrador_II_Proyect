@@ -1,7 +1,8 @@
 from uuid import UUID
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
-from users.models import UserEntity
+from users.models import CodeType, UserEntity, UserCodeVerificationEntity
+
 
 class UserRepository:
     def __init__(self,session: Session):
@@ -23,3 +24,32 @@ class UserRepository:
         statement = select(UserEntity).where(UserEntity.mac_address == mac)
         return self.session.execute(statement).scalars().one_or_none()
 
+
+class CodeRepository:
+    def __init__(self,session: Session):
+        self.session = session
+
+    def save(self, code: UserCodeVerificationEntity) -> UserCodeVerificationEntity:
+        self.session.add(code)
+        self.session.flush()
+        return code
+
+    def delete_activation_codes(self, user_id: UUID) -> None:
+        self.session.execute(delete(UserCodeVerificationEntity).where(
+            UserCodeVerificationEntity.user_id == user_id,
+            UserCodeVerificationEntity.type == CodeType.VERIFIED,
+        ))
+
+    def find_by_code(
+            self,
+            user_id: UUID,
+            code:str
+    ) -> UserCodeVerificationEntity | None:
+        statement = (
+            select(UserCodeVerificationEntity)
+            .where(
+                UserCodeVerificationEntity.code == code,
+                UserCodeVerificationEntity.user_id == user_id
+            )
+        )
+        return self.session.execute(statement).scalars().one_or_none()

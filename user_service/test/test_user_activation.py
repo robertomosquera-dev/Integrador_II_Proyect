@@ -156,7 +156,7 @@ def test_user_credentials_login_rejects_wrong_mac_id(
 
     assert response.status_code == 401
     assert "access_token" not in response.json()
-    assert fake_redis.values == {}
+    assert fake_redis.values == {f"login-attempts:{user.id}": "1"}
 
 
 def test_verify_unknown_user_returns_404(auth_client: TestClient):

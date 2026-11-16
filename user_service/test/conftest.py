@@ -15,7 +15,7 @@ from permissions.models import PermissionEntity
 
 from users.service import UserService
 from users.dependencies import get_user_service
-from users.repository import UserRepository
+from users.repository import UserRepository, CodeRepository
 from admins.service import AdminService
 from admins.repository import AdminRepository
 from permissions.service import PermissionService
@@ -82,7 +82,7 @@ def user_service(
     user_repository: UserRepository,
     permission_service: PermissionService,
 ) -> UserService:
-    return UserService(user_repository, permission_service)
+    return UserService(user_repository, permission_service, CodeRepository(user_repository.session))
 
 
 @pytest.fixture
@@ -113,12 +113,27 @@ def fake_redis(monkeypatch: pytest.MonkeyPatch):
         async def get(self, key: str):
             return self.values.get(key)
 
+        async def incr(self, key: str):
+            value = int(self.values.get(key, 0)) + 1
+            self.values[key] = str(value)
+            return value
+
+        async def expire(self, key: str, seconds: int):
+            self.ttls[key] = seconds
+            return True
+
+        async def delete(self, key: str):
+            existed = key in self.values
+            self.values.pop(key, None)
+            self.ttls.pop(key, None)
+            return int(existed)
+
         async def scan_iter(self, match: str):
             for key in list(self.values):
                 if key.startswith("session-"):
                     yield key
 
-        async def eval(self, script: str, count: int, key: str, jti: str):
+        async def eval(self, script: str, count: int, key: str, jti=None):
             value = self.values.get(key)
             if not value:
                 return 0

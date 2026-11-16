@@ -43,6 +43,9 @@ async def handle_token(
     if request.url.path in PUBLIC_PATHS or (
         request.method == "PATCH"
         and re.fullmatch(r"/auth/users/[^/]+/verify", request.url.path)
+    ) or (
+        request.method == "POST"
+        and re.fullmatch(r"/auth/users/[^/]+/activation-code", request.url.path)
     ):
         return await call_next(request)
     authorization = request.headers.get("Authorization","")

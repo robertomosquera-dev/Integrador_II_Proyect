@@ -69,7 +69,7 @@ def test_inactive_user_cannot_login(
 
     response = auth_client.post(
         "/auth/login/credentials/user",
-        json={"email": user.email, "password": PASSWORD, "mac_id": user.mac_address},
+        json={"document": user.document, "password": PASSWORD, "mac_id": user.mac_address},
     )
 
     assert response.status_code == 401
@@ -117,7 +117,7 @@ def test_active_user_can_login_after_verification(
 
     login = auth_client.post(
         "/auth/login/credentials/user",
-        json={"email": user.email, "password": PASSWORD, "mac_id": user.mac_address},
+        json={"document": user.document, "password": PASSWORD, "mac_id": user.mac_address},
     )
 
     assert login.status_code == 200
@@ -134,7 +134,7 @@ def test_user_credentials_login_requires_mac_id(
 
     response = auth_client.post(
         "/auth/login/credentials/user",
-        json={"email": user.email, "password": PASSWORD},
+        json={"document": user.document, "password": PASSWORD},
     )
 
     assert response.status_code == 422
@@ -151,7 +151,7 @@ def test_user_credentials_login_rejects_wrong_mac_id(
 
     response = auth_client.post(
         "/auth/login/credentials/user",
-        json={"email": user.email, "password": PASSWORD, "mac_id": "otro-dispositivo"},
+        json={"document": user.document, "password": PASSWORD, "mac_id": "otro-dispositivo"},
     )
 
     assert response.status_code == 401

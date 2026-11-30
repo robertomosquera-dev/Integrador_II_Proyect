@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from cache import get_redis, set_cache, list_user_sessions, revoke_user_session, login_locked, login_failed, login_succeeded
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi import APIRouter, Depends, File, Form, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from admins.schemas import AdminRequest, AdminResponse
@@ -25,11 +25,21 @@ from .dependencies import get_auth_service
 from .exceptions import AuthenticationError
 from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest, SessionJWT
 from .service import AuthService
+from biometrics.liveness import MAX_BYTES, validate_size
 
 router = APIRouter(tags=["Autenticación"])
 jwks_router = APIRouter(tags=["Autenticación"])
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+def _read_video(upload: UploadFile) -> bytes:
+    try:
+        data = upload.file.read(MAX_BYTES + 1)
+        validate_size(data)
+        return data
+    finally:
+        upload.file.close()
 
 
 @router.get("/sessions/users", response_model=list[SessionJWT], dependencies=[Depends(get_current_token), Depends(require_access("admin", "users.status.manage"))])
@@ -92,7 +102,7 @@ def register_admin(
 def register_user(
     request: Annotated[str, Form(description="Datos del usuario en JSON")],
     face: Annotated[bytes, File()],
-    face_video: Annotated[bytes, File()],
+    face_video: Annotated[UploadFile, File(description="MP4 H.264/MPEG-4, 1–10 s, máximo 10 MiB")],
     service: AuthServiceDep,
 ) -> UserResponse:
     try:
@@ -102,7 +112,8 @@ def register_user(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=exc.errors(include_context=False),
         ) from exc
-    user = service.register_user(user_data, face, face_video)
+    video = _read_video(face_video)
+    user = service.register_user(user_data, face, video)
     return user
 
 
@@ -136,10 +147,11 @@ def regenerate_activation_code(user_id: UUID, service: UserServiceDep) -> None:
 async def login_with_face(
     mac_id : Annotated[str, Form(description="El mac del andrid del usuario")],
     face: Annotated[bytes, File()],
-    face_video: Annotated[bytes, File()],
+    face_video: Annotated[UploadFile, File(description="MP4 H.264/MPEG-4, 1–10 s, máximo 10 MiB")],
     service: AuthServiceDep,
     redis : Annotated[Redis,Depends(get_redis)]
 ) -> LoginResponse:
+    video = await run_in_threadpool(_read_video, face_video)
     user = await run_in_threadpool(service.user_repository.find_by_mac, mac_id)
     user_id = str(user.id) if user is not None else None
     if user_id and await login_locked(redis, user_id):
@@ -147,7 +159,7 @@ async def login_with_face(
     try:
         jti = uuid4()
         token = await run_in_threadpool(
-            service.login_face_user, mac_id, face, face_video, jti=str(jti)
+            service.login_face_user, mac_id, face, video, jti=str(jti)
         )
         if user_id and not await login_succeeded(redis, user_id):
             raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
@@ -184,7 +196,7 @@ async def login_user_with_credentials(
     service: AuthServiceDep,
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> LoginResponse:
-    user = await run_in_threadpool(service.user_repository.find_by_email, str(request.email))
+    user = await run_in_threadpool(service.user_repository.find_by_document, request.document)
     user_id = str(user.id) if user is not None else None
     if user_id and await login_locked(redis, user_id):
         raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")

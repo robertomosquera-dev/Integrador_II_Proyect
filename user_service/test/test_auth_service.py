@@ -43,8 +43,8 @@ def create_admin(admin_service: AdminService):
     ))
 
 
-def user_login_request(email: str, password: str = PASSWORD, mac_id: str = "unknown-device"):
-    return UserLoginRequest(email=email, password=password, mac_id=mac_id)
+def user_login_request(document: str, password: str = PASSWORD, mac_id: str = "unknown-device"):
+    return UserLoginRequest(document=document, password=password, mac_id=mac_id)
 
 
 def admin_login_request(email: str, password: str = PASSWORD):
@@ -61,7 +61,7 @@ def test_user_login_returns_token_with_permissions(
     permission_repository.find_permissions_by_id = Mock(return_value=["users.read"])
 
     jti = str(uuid7())
-    token = auth_service.login_user(user_login_request(user.email, mac_id=user.mac_address), jti=jti)
+    token = auth_service.login_user(user_login_request(user.document, mac_id=user.mac_address), jti=jti)
     payload = verify_access_token(token)
 
     assert payload.subject_id == user.id
@@ -97,7 +97,7 @@ def test_login_rejects_unknown_email(
 ):
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
         if principal_type == "user":
-            auth_service.login_user(user_login_request("unknown@example.com"), jti=str(uuid7()))
+            auth_service.login_user(user_login_request("9999999999"), jti=str(uuid7()))
         else:
             auth_service.login_admin(admin_login_request("unknown@example.com"))
 
@@ -109,7 +109,7 @@ def test_user_login_rejects_wrong_password(
     user = create_user(user_service)
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login_user(user_login_request(user.email, "ClaveIncorrecta123!", user.mac_address), jti=str(uuid7()))
+        auth_service.login_user(user_login_request(user.document, "ClaveIncorrecta123!", user.mac_address), jti=str(uuid7()))
 
 
 def test_user_login_rejects_another_device(
@@ -120,7 +120,7 @@ def test_user_login_rejects_another_device(
     user_service.activate_user(user.id)
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login_user(user_login_request(user.email, mac_id="otro-dispositivo"), jti=str(uuid7()))
+        auth_service.login_user(user_login_request(user.document, mac_id="otro-dispositivo"), jti=str(uuid7()))
 
 
 def test_admin_login_rejects_wrong_password(
@@ -150,7 +150,7 @@ def test_user_login_rejects_non_active_status(
         user_service.change_status(user.id, status)
 
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login_user(user_login_request(user.email, mac_id=user.mac_address), jti=str(uuid7()))
+        auth_service.login_user(user_login_request(user.document, mac_id=user.mac_address), jti=str(uuid7()))
 
 
 def test_admin_login_rejects_inactive_status(
@@ -167,6 +167,7 @@ def test_admin_login_rejects_inactive_status(
         auth_service.login_admin(admin_login_request(admin.email))
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_returns_user_token_with_permissions(
     auth_service: AuthService,
     registration_request: UserRequest,
@@ -196,11 +197,13 @@ def test_face_login_returns_user_token_with_permissions(
     assert permission.name in payload.permissions
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_rejects_unknown_mac(auth_service: AuthService):
     with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
         auth_service.login_face_user(f"unknown-{uuid7()}", b"invalid", b"", jti=str(uuid7()))
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_rejects_inactive_user(
     auth_service: AuthService,
     user_service: UserService,
@@ -212,6 +215,7 @@ def test_face_login_rejects_inactive_user(
         auth_service.login_face_user(user.mac_address, b"invalid", b"", jti=str(uuid7()))
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_rejects_low_similarity(
     auth_service: AuthService,
     registration_request: UserRequest,

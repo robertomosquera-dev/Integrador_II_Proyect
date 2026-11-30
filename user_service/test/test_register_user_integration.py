@@ -14,6 +14,7 @@ from users.models import UserEntity, UserPermissionEntity, UserStatus
 from users.schemas import UserRequest
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_register_user_with_real_biometric_models(
     registration_photo: bytes,
     auth_client: TestClient,
@@ -37,6 +38,7 @@ def test_register_user_with_real_biometric_models(
     assert all(np.isfinite(user.embedding))
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_register_user_creates_account_with_user_permissions(
     auth_client: TestClient,
     db_session: Session,
@@ -97,6 +99,7 @@ def test_register_user_creates_account_with_user_permissions(
     assert admin_permission.id not in assigned_ids
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_register_user_rejects_invalid_image(
     auth_service: AuthService,
     registration_request: UserRequest,
@@ -110,6 +113,7 @@ def test_register_user_rejects_invalid_image(
     ) is None
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_register_user_rejects_photo_without_face(
     auth_service: AuthService,
     registration_request: UserRequest,
@@ -124,6 +128,7 @@ def test_register_user_rejects_photo_without_face(
     ) is None
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_register_user_rejects_multiple_faces(
     auth_service: AuthService,
     registration_request: UserRequest,

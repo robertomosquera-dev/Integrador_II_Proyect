@@ -1,14 +1,16 @@
+import pytest
 import cache
 import asyncio
 from unittest.mock import AsyncMock
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_shared_lockout_and_success_reset(auth_client, fake_redis, user_service, registration_request, monkeypatch):
     monkeypatch.setattr(cache, "LOGIN_LOCK_SECONDS", 30)
     user = user_service.save_user(registration_request, [0.0] * 128)
     user_service.activate_user(user.id)
     key = f"login-attempts:{user.id}"
-    credentials = {"email": user.email, "password": "incorrecta", "mac_id": user.mac_address}
+    credentials = {"document": user.document, "password": "incorrecta", "mac_id": user.mac_address}
     face = {"face": ("face.jpg", b"invalid", "image/jpeg"), "face_video": ("video.mp4", b"x", "video/mp4")}
     assert auth_client.post('/auth/login/credentials/user', json=credentials).status_code == 401
     assert int(fake_redis.values[key]) == 1
@@ -27,10 +29,12 @@ def test_shared_lockout_and_success_reset(auth_client, fake_redis, user_service,
     assert key not in fake_redis.values
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_default_lock_duration():
     assert cache.LOGIN_LOCK_SECONDS == 180
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_active_lock_is_not_extended_or_deleted(monkeypatch):
     monkeypatch.setattr(cache, "LOGIN_LOCK_SECONDS", 30)
     redis = AsyncMock()
@@ -42,6 +46,7 @@ def test_active_lock_is_not_extended_or_deleted(monkeypatch):
     redis.delete.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_expired_lock_allows_new_attempt():
     redis = AsyncMock()
     redis.get.return_value = None

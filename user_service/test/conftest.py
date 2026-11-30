@@ -31,24 +31,14 @@ def test_engine():
     if engine.url.database == url_test.database:
         raise RuntimeError("La base de datos de pruebas debe ser distinta a la de desarrollo")
 
-    maintenance_engine = create_engine(engine.url, isolation_level="AUTOCOMMIT")
-    try:
-        with maintenance_engine.connect() as connection:
-            exists = connection.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :database_name"),
-                {"database_name": url_test.database},
-            )
-            if not exists:
-                connection.exec_driver_sql("CREATE DATABASE user_service_test")
-    finally:
-        maintenance_engine.dispose()
-
     testing_engine = create_engine(
         url_test,
         pool_pre_ping=True
     )
     try:
-        Base.metadata.create_all(testing_engine)
+        # El esquema de pruebas debe estar preparado externamente.
+        with testing_engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
         yield testing_engine
     finally:
         testing_engine.dispose()
@@ -228,3 +218,27 @@ def admin_service(
     permission_service: PermissionService,
 ) -> AdminService:
     return AdminService(admin_repository, permission_service)
+
+
+@pytest.fixture
+def accepted_liveness(monkeypatch):
+    """Solo para regresiones de identidad existentes; NO valida seguridad PAD."""
+    from unittest.mock import Mock
+    gate = Mock()
+    monkeypatch.setattr('auth.service.require_liveness', gate)
+    return gate
+
+
+@pytest.fixture
+def liveness_video(tmp_path):
+    """Video sintético para probar decodificación, no precisión PAD."""
+    path = tmp_path / 'input.mp4'
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'mp4v'), 10, (64, 64))
+    try:
+        for _ in range(20):
+            writer.write(np.zeros((64, 64, 3), np.uint8))
+    finally:
+        writer.release()
+    video = path.read_bytes()
+    path.unlink()
+    return video

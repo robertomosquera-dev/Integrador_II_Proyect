@@ -1,3 +1,4 @@
+import pytest
 import json
 from datetime import datetime, timezone
 from time import time
@@ -33,7 +34,7 @@ def test_user_credentials_login_through_its_public_endpoint(
     response = auth_client.post(
         "/auth/login/credentials/user",
         json={
-            "email": user.email,
+            "document": user.document,
             "password": registration_request.password,
             "mac_id": user.mac_address,
         },
@@ -154,6 +155,7 @@ def test_register_admin_creates_admin_through_http(
     assert assignments == []
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_after_registration_through_http(
     auth_client: TestClient,
     fake_redis,
@@ -208,6 +210,7 @@ def test_face_login_after_registration_through_http(
     assert payload.exp - after <= fake_redis.ttls[f"session-{payload.jti}"] <= payload.exp - before
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_rejects_unknown_mac_through_http(
     auth_client: TestClient,
     fake_redis,
@@ -226,6 +229,7 @@ def test_face_login_rejects_unknown_mac_through_http(
     assert fake_redis.values == {}
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_rejects_different_person_through_http(
     auth_client: TestClient,
     user_service: UserService,
@@ -257,6 +261,7 @@ def test_face_login_rejects_different_person_through_http(
     assert "access_token" not in login.json()
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_accepts_second_photo_of_same_person_through_http(
     auth_client: TestClient,
     user_service: UserService,
@@ -290,6 +295,7 @@ def test_face_login_accepts_second_photo_of_same_person_through_http(
     assert payload.principal_type == "user"
 
 
+@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_matches_only_its_registered_account_through_http(
     auth_client: TestClient,
     fake_redis,

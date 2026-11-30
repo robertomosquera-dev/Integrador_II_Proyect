@@ -1,7 +1,9 @@
+import logging
 from uuid import UUID
 from typing import Literal
 import cv2
 import numpy as np
+from biometrics.liveness import require_liveness, validate_size
 from biometrics.landing_models import detector,reconocedor
 from biometrics.utils import generar_embedding, redimension_imagen
 from admins.models import AdminEntity, AdminStatus
@@ -21,6 +23,7 @@ from .schemas import AdminLoginRequest, UserLoginRequest
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
 FACE_COSINE_THRESHOLD = 0.50
+log = logging.getLogger("uvicorn.error.auth")
 
 class AuthService:
     def __init__(
@@ -48,17 +51,10 @@ class AuthService:
         face_video: bytes,
     ) -> UserResponse:
 
-        # =====================================
-        # 1. PRUEBA DE VIDA (PENDIENTE)
-        # =====================================
-
-        # Aquí integraremos MiniFASNetV2 + MediaPipe
-        # para evaluar el video.
-        #
-        # Por ahora NO está implementada.
-        # No habilitar registro biométrico real
-        # hasta completar esta validación.
-
+        log.info('[AUTH] Registro facial: validar archivos y prueba de vida')
+        validate_size(face)
+        require_liveness(face_video)
+        log.info('[AUTH] Registro facial: PAD aceptado, procesando fotografía')
 
         # =====================================
         # 2. DECODIFICAR FOTOGRAFÍA
@@ -141,16 +137,10 @@ class AuthService:
             jti:str
     ) -> str:
 
-        # =====================================
-        # 1. PRUEBA DE VIDA (PENDIENTE)
-        # =====================================
-
-        # Aquí integraremos MiniFASNetV2 + MediaPipe
-        # para evaluar el video.
-        #
-        # Por ahora NO está implementada.
-        # No habilitar registro biométrico real
-        # hasta completar esta validación.
+        log.info('[AUTH] Login facial: validar archivos y prueba de vida')
+        validate_size(face)
+        require_liveness(face_video)
+        log.info('[AUTH] Login facial: PAD aceptado, comprobando cuenta y fotografía')
 
         # =====================================
         # 2. BUSCAR AL USUARIO
@@ -159,9 +149,11 @@ class AuthService:
         user = self.user_repository.find_by_mac(mac_id)
 
         if user is None or user.status != UserStatus.ACTIVE:
+            log.warning('[AUTH] Login facial: cuenta no encontrada o no activa')
             raise AuthenticationError("No se pudo iniciar sesión")
 
         if len(user.embedding) != 128:
+            log.warning('[AUTH] Login facial: embedding almacenado con dimensión incorrecta')
             raise AuthenticationError("No se pudo iniciar sesión")
 
         embedding_entity = np.asarray(
@@ -170,6 +162,7 @@ class AuthService:
         ).reshape(1,128)
 
         if not np.isfinite(embedding_entity).all():
+            log.warning('[AUTH] Login facial: embedding almacenado no finito')
             raise AuthenticationError("No se pudo iniciar sesión")
 
         # =====================================
@@ -189,6 +182,7 @@ class AuthService:
         )
 
         if image is None:
+            log.warning('[AUTH] Login facial: fotografía ilegible')
             raise AuthenticationError("No se pudo iniciar sesión")
 
         # =====================================
@@ -209,9 +203,11 @@ class AuthService:
         _, rostros = detector.detect(image)
 
         if rostros is None or len(rostros) == 0:
+            log.warning('[AUTH] Login facial: fotografía sin rostro detectable')
             raise AuthenticationError("No se pudo iniciar sesión")
 
         if len(rostros) != 1:
+            log.warning('[AUTH] Login facial: fotografía con varios rostros')
             raise AuthenticationError("No se pudo iniciar sesión")
 
         rostro = rostros[0]
@@ -228,6 +224,7 @@ class AuthService:
 
         embedding = np.asarray(embedding, dtype=np.float32)
         if embedding.size != 128 or not np.isfinite(embedding).all():
+            log.warning('[AUTH] Login facial: embedding generado inválido')
             raise AuthenticationError("No se pudo iniciar sesión")
         embedding = embedding.reshape(1, 128)
 
@@ -238,8 +235,10 @@ class AuthService:
         )
 
         if not np.isfinite(similitud) or similitud < FACE_COSINE_THRESHOLD:
+            log.warning('[AUTH] Login facial: comparación de identidad rechazada')
             raise AuthenticationError("No se pudo iniciar sesión")
 
+        log.info('[AUTH] Login facial: identidad aceptada, preparando token')
         permissions = self.permission_repository.find_permissions_by_id(user.id, "user")
         return create_access_token(
             subject=user.id,
@@ -251,7 +250,7 @@ class AuthService:
 
     def login_user(self, request: UserLoginRequest, jti: str) -> str:
         entity = self.user_validate(
-            str(request.email),
+            request.document,
             request.password,
             request.mac_id,
         )
@@ -287,11 +286,11 @@ class AuthService:
 
     def user_validate(
             self,
-            email: str,
+            document: str,
             password_login: str,
             mac_id: str,
     ) -> UserEntity:
-        user = self.user_repository.find_by_email(email)
+        user = self.user_repository.find_by_document(document)
 
         if user is None:
             verify_password(password_login, DUMMY_PASSWORD_HASH)

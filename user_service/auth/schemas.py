@@ -15,7 +15,10 @@ class CredentialsRequest(BaseModel):
     )
 
 
-class UserLoginRequest(CredentialsRequest):
+class UserLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: str = Field(min_length=1, max_length=10)
+    password: str = Field(min_length=1, max_length=50, repr=False)
     mac_id: str = Field(min_length=1, max_length=50)
 
 

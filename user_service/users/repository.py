@@ -20,6 +20,10 @@ class UserRepository:
         statement = select(UserEntity).where(UserEntity.email == email)
         return self.session.execute(statement).scalars().one_or_none()
 
+    def find_by_document(self, document: str) -> UserEntity | None:
+        statement = select(UserEntity).where(UserEntity.document == document)
+        return self.session.execute(statement).scalars().one_or_none()
+
     def find_by_mac(self, mac:str) -> UserEntity | None:
         statement = select(UserEntity).where(UserEntity.mac_address == mac)
         return self.session.execute(statement).scalars().one_or_none()

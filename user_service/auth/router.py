@@ -13,6 +13,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import ValidationError
+from fastapi.responses import JSONResponse
+from .device_change import DeviceChangeService
+from .schemas import DeviceChangeRequired, DeviceChangeCodeRequest, DeviceChangeConfirmRequest
 from redis.asyncio import Redis
 from admins.schemas import AdminRequest, AdminResponse
 from security.dependencies import get_current_token, require_access
@@ -21,7 +24,7 @@ from security.tokens import ALGORITHM, verify_access_token
 from users.schemas import UserRequest, UserResponse
 from users.dependencies import get_user_service
 from users.service import UserService
-from .dependencies import get_auth_service
+from .dependencies import get_auth_service, get_device_change_service
 from .exceptions import AuthenticationError
 from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest, SessionJWT
 from .service import AuthService
@@ -30,6 +33,7 @@ from biometrics.liveness import MAX_BYTES, validate_size
 router = APIRouter(tags=["Autenticación"])
 jwks_router = APIRouter(tags=["Autenticación"])
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+DeviceChangeServiceDep = Annotated[DeviceChangeService, Depends(get_device_change_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 
 
@@ -189,6 +193,7 @@ async def login_with_face(
 @router.post(
     "/login/credentials/user",
     response_model=LoginResponse,
+    responses={202: {"model": DeviceChangeRequired}},
     status_code=status.HTTP_200_OK,
 )
 async def login_user_with_credentials(
@@ -205,6 +210,8 @@ async def login_user_with_credentials(
         token = await run_in_threadpool(service.login_user, request, jti=str(jti))
         if user_id and not await login_succeeded(redis, user_id):
             raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
+        if isinstance(token, DeviceChangeRequired):
+            return JSONResponse(status_code=202, content=token.model_dump(mode='json'))
         payload = verify_access_token(token)
         session = SessionJWT(
             user_id=UUID(payload.sub),
@@ -248,3 +255,25 @@ def login_admin_with_credentials(
         ) from exc
 
     return LoginResponse(access_token=token)
+
+
+@router.post('/device-change/request')
+def request_device_change(request: DeviceChangeCodeRequest, service: DeviceChangeServiceDep):
+    result = service.request_code(request.temporary_credential)
+    return JSONResponse(status_code=result.status_code, content=result.body)
+
+
+@router.post('/device-change/confirm')
+async def confirm_device_change(
+    request: DeviceChangeConfirmRequest,
+    service: DeviceChangeServiceDep,
+    redis: Annotated[Redis, Depends(get_redis)],
+):
+    result = await run_in_threadpool(service.confirm, request.temporary_credential, request.code)
+    if result.user_id is not None:
+        for session in await list_user_sessions(redis):
+            if (session.get('user_id') == str(result.user_id)
+                    and session.get('principal_type', 'user') == 'user'):
+                await revoke_user_session(redis, session['jti'])
+    # Retornar el error permite guardar los intentos en la transacción existente.
+    return JSONResponse(status_code=result.status_code, content=result.body)

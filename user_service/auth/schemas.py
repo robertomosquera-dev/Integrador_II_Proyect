@@ -49,3 +49,18 @@ class SessionJWT(BaseModel):
 
 class JWKSResponse(BaseModel):
     keys: list[PublicJWK]
+
+
+class DeviceChangeRequired(BaseModel):
+    status: Literal['device_change_required'] = 'device_change_required'
+    temporary_credential: str = Field(repr=False)
+    expires_at: datetime
+
+
+class DeviceChangeCodeRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    temporary_credential: str = Field(min_length=43, max_length=43, repr=False)
+
+
+class DeviceChangeConfirmRequest(DeviceChangeCodeRequest):
+    code: str = Field(pattern=r'^[0-9]{6}$', repr=False)

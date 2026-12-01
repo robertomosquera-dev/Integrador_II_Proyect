@@ -19,7 +19,8 @@ from users.schemas import UserRequest, UserResponse
 from users.service import UserService
 
 from .exceptions import AuthenticationError
-from .schemas import AdminLoginRequest, UserLoginRequest
+from .device_change import DeviceChangeService
+from .schemas import AdminLoginRequest, UserLoginRequest, DeviceChangeRequired
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
 FACE_COSINE_THRESHOLD = 0.50
@@ -248,12 +249,13 @@ class AuthService:
             jti=jti
         )
 
-    def login_user(self, request: UserLoginRequest, jti: str) -> str:
+    def login_user(self, request: UserLoginRequest, jti: str) -> str | DeviceChangeRequired:
         entity = self.user_validate(
             request.document,
             request.password,
-            request.mac_id,
         )
+        if entity.mac_address != request.mac_id:
+            return DeviceChangeService(self.user_repository.session).create(entity, request.mac_id)
         return self._create_login_token(entity, "user", jti=jti)
 
     def login_admin(self, request: AdminLoginRequest) -> str:
@@ -288,7 +290,6 @@ class AuthService:
             self,
             document: str,
             password_login: str,
-            mac_id: str,
     ) -> UserEntity:
         user = self.user_repository.find_by_document(document)
 
@@ -303,9 +304,6 @@ class AuthService:
 
         if user.status != UserStatus.ACTIVE:
             raise AuthenticationError("No se pudo iniciar sesión: Usuario inabilitado")
-
-        if user.mac_address != mac_id:
-            raise AuthenticationError("No se pudo iniciar sesión: Dispositivo no valido para la cuenta del usuario")
 
         return user
 

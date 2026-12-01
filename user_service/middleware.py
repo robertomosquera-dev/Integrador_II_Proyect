@@ -40,7 +40,9 @@ async def handle_token(
         request:Request,
         call_next
 ):
-    if request.url.path in PUBLIC_PATHS or (
+    if (request.method == 'POST' and request.url.path in {
+        '/auth/device-change/request', '/auth/device-change/confirm',
+    }) or request.url.path in PUBLIC_PATHS or (
         request.method == "PATCH"
         and re.fullmatch(r"/auth/users/[^/]+/verify", request.url.path)
     ) or (

@@ -96,9 +96,10 @@ def fake_redis(monkeypatch: pytest.MonkeyPatch):
         async def ping(self):
             return True
 
-        async def set(self, key: str, value: str, ex: int):
+        async def set(self, key: str, value: str, ex: int | None = None, keepttl: bool = False):
             self.values[key] = value
-            self.ttls[key] = ex
+            if not keepttl:
+                self.ttls[key] = ex
 
         async def get(self, key: str):
             return self.values.get(key)
@@ -242,3 +243,16 @@ def liveness_video(tmp_path):
     video = path.read_bytes()
     path.unlink()
     return video
+
+
+@pytest.fixture
+def device_change(db_session, user_service, registration_request):
+    from auth.models import DeviceChangeRequest
+    from auth.device_change import DeviceChangeService
+    from users.models import UserStatus
+    DeviceChangeRequest.__table__.create(db_session.connection(), checkfirst=True)
+    saved = user_service.save_user(registration_request, [0.] * 128)
+    user = user_service.repository.find_by_id(saved.id)
+    user.status = UserStatus.ACTIVE
+    db_session.flush()
+    return DeviceChangeService(db_session), user

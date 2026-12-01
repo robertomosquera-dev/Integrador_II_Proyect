@@ -112,15 +112,13 @@ def test_user_login_rejects_wrong_password(
         auth_service.login_user(user_login_request(user.document, "ClaveIncorrecta123!", user.mac_address), jti=str(uuid7()))
 
 
-def test_user_login_rejects_another_device(
-    auth_service: AuthService,
-    user_service: UserService,
+def test_user_login_requires_confirmation_for_another_device(
+    auth_service: AuthService, device_change, registration_request,
 ):
-    user = create_user(user_service)
-    user_service.activate_user(user.id)
-
-    with pytest.raises(AuthenticationError, match="No se pudo iniciar sesión"):
-        auth_service.login_user(user_login_request(user.document, mac_id="otro-dispositivo"), jti=str(uuid7()))
+    from auth.schemas import DeviceChangeRequired
+    _, user = device_change
+    request = user_login_request(user.document, registration_request.password, 'otro-dispositivo')
+    assert isinstance(auth_service.login_user(request, jti=str(uuid7())), DeviceChangeRequired)
 
 
 def test_admin_login_rejects_wrong_password(

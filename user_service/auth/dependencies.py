@@ -12,6 +12,7 @@ from users.repository import UserRepository
 from users.service import UserService
 
 from .service import AuthService
+from .device_change import DeviceChangeService
 
 
 def get_auth_service(
@@ -31,3 +32,9 @@ def get_auth_service(
         permission_repository=permission_repository,
         user_service=user_service,
     )
+
+
+def get_device_change_service(
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> DeviceChangeService:
+    return DeviceChangeService(service.user_repository.session)

@@ -1,7 +1,7 @@
 package com.bup.account.infrastructure.persistence.repository;
 
-import com.bup.account.infrastructure.persistence.entity.ProductMovementEntity;
 import com.bup.account.domain.model.MovementDirection;
+import com.bup.account.infrastructure.persistence.entity.ProductMovementEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;

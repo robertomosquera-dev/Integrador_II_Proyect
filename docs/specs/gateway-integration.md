@@ -27,3 +27,9 @@ Criterio de regresión: una petición h2c-capable del cliente debe llegar a Uvic
 Criterios: fixtures biométricos locales están ignorados, fuera del índice e historial; rutas, seguridad y Swagger funcionan; runner completa registro/activación/login, recuperación `PENDING → READY`, transferencias y consultas mediante Gateway. Las pruebas negativas biométricas conservan identidades distintas. La matriz de cuentas de tres personas requiere una tercera identidad facial además de `phone_true.jpeg` y `phone_false.jpeg`; un fotograma del video pertenece a la primera identidad y no la sustituye.
 
 Verificación: `JAVA_HOME=$HOME/.sdkman/candidates/java/25.0.4-amzn ./account/mvnw -f gateway/pom.xml clean verify`; `./scripts/account-e2e.sh`; `./account/mvnw clean verify`; regresiones User Service que usan fixtures y sus demás regresiones directas. El runner/fixtures reciben `ACCOUNT_E2E_FACE`, `ACCOUNT_E2E_FACE_OTHER` y `ACCOUNT_E2E_LIVE_VIDEO` como rutas externas; jamás escriben los archivos en logs o artefactos.
+
+## Refactor de seguridad JWT del Gateway
+
+Alcance acotado a `org.app.gateway.security`: `SecurityConfiguration` conserva la cadena stateless, orden de rutas públicas/bloqueadas, 401/403 y OAuth2 Resource Server; `JwtConfiguration` crea el decoder RS256 desde clave pública/issuer/audience externos; `JwtClaimsValidator` comprueba el contrato de claims existente. No se cambian rutas públicas, validación aceptada/rechazada, upstreams ni User Service.
+
+La prueba HTTP `GatewayApplicationTests` ya cubre firma, issuer, audience, expiración, JWT válido, rutas protegidas/públicas y bloqueo interno. Se añadirá prueba unitaria directa solo para UUID `sub`, tipo, lista/tipos de permisos, `names`, `jti` y audience, sin repetir en HTTP toda esa matriz. Aceptación: las pruebas de Gateway existentes y la matriz del validador pasan con Java/Maven y dependencias actuales.

@@ -53,3 +53,17 @@ pytest -q -rs test/test_auth_router.py::test_face_login_matches_only_its_registe
 ```
 
 La configuración compartida de regresiones requiere las variables de entorno de prueba habituales para PostgreSQL/servicios. No guardes fotos, videos, claves ni credenciales en el repositorio.
+
+## Refactor de seguridad JWT del Gateway
+
+La configuración quedó separada en `gateway/src/main/java/org/app/gateway/security/`: `SecurityConfiguration` conserva la cadena stateless, CSRF, orden y métodos de rutas públicas, bloqueo interno, estados 401/403 y OAuth2 Resource Server; `JwtConfiguration` carga clave pública/issuer/audience y construye Nimbus con RS256 y validadores de tiempo/issuer/claims; `JwtClaimsValidator` implementa el contrato de claims con comprobaciones pequeñas. Se mantuvieron los criterios de aceptación y rechazo, las propiedades externas y los endpoints.
+
+Verificación ejecutada desde `gateway/` con Java 25:
+
+```sh
+JAVA_HOME=/home/robert/.sdkman/candidates/java/25.0.4-amzn \
+PATH=/home/robert/.sdkman/candidates/java/25.0.4-amzn/bin:$PATH \
+./mvnw clean verify
+```
+
+Resultado real: **13 pruebas aprobadas, 0 fallidas, 0 omitidas** (5 de cadena Gateway y 8 directas del validador); `BUILD SUCCESS`.

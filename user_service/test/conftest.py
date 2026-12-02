@@ -202,6 +202,14 @@ def registration_photo() -> bytes:
 
 
 @pytest.fixture(scope="session")
+def authorized_liveness_video() -> bytes:
+    path = Path(os.getenv("ACCOUNT_E2E_LIVE_VIDEO", Path(__file__).parent / "face-live.mp4"))
+    if not path.is_file():
+        pytest.skip("Configura ACCOUNT_E2E_LIVE_VIDEO con la ruta externa al video autorizado")
+    return path.read_bytes()
+
+
+@pytest.fixture(scope="session")
 def different_person_photo() -> bytes:
     path = Path(os.getenv("ACCOUNT_E2E_FACE_OTHER", Path(__file__).parent / "face_2.png"))
     if not path.is_file():

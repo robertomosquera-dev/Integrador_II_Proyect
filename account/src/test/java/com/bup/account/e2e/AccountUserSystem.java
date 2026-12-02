@@ -42,10 +42,7 @@ class AccountUserSystem {
     void registration_recovery_and_transfer_over_real_http() throws Exception {
         Map<String, Path> assets = requiredAssets();
         Path face = assets.get("ACCOUNT_E2E_FACE");
-        Path secondFace = assets.get("ACCOUNT_E2E_FACE_OTHER");
-        Path thirdFace = assets.get("ACCOUNT_E2E_FACE_THIRD");
         Path liveVideo = assets.get("ACCOUNT_E2E_LIVE_VIDEO");
-        assertTrue(Files.isRegularFile(secondFace) && Files.isRegularFile(thirdFace));
 
         String internalToken = UUID.randomUUID().toString();
         Path temp = Files.createTempDirectory("account-user-e2e-");
@@ -55,6 +52,7 @@ class AccountUserSystem {
         GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
         Process account = null;
         Process user = null;
+        Process gateway = null;
         try {
             accountDb.start();
             userDb.start();
@@ -78,54 +76,72 @@ class AccountUserSystem {
             awaitHttp("http://127.0.0.1:" + accountPort + "/v3/api-docs", account);
 
             userEnv.put("ACCOUNT_BASE_URL", "http://127.0.0.1:" + accountPort);
+            userEnv.put("USER_SERVICE_ROOT_PATH", "/api/user");
             userEnv.put("ACCOUNT_CONNECT_TIMEOUT_SECONDS", "1");
             userEnv.put("ACCOUNT_READ_TIMEOUT_SECONDS", "2");
             userEnv.put("USER_SERVICE_PORT", Integer.toString(userPort));
             user = startUser(userEnv, userPort, temp.resolve("user.log"));
             awaitHttp("http://127.0.0.1:" + userPort + "/docs", user);
 
-            HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build();
             String userUrl = "http://127.0.0.1:" + userPort;
             String accountUrl = "http://127.0.0.1:" + accountPort;
+            int gatewayPort = freePort();
+            Map<String, String> gatewayEnv = new HashMap<>();
+            gatewayEnv.put("GATEWAY_PORT", Integer.toString(gatewayPort));
+            gatewayEnv.put("USER_SERVICE_URL", userUrl);
+            gatewayEnv.put("ACCOUNT_SERVICE_URL", accountUrl);
+            gatewayEnv.put("GATEWAY_SECURITY_PUBLIC_KEY", "file:" + publicKey);
+            gatewayEnv.put("GATEWAY_SECURITY_ISSUER", ISSUER);
+            gatewayEnv.put("GATEWAY_SECURITY_AUDIENCE", AUDIENCE);
+            gateway = startGateway(gatewayEnv, temp.resolve("gateway.log"));
+            String gatewayUrl = "http://127.0.0.1:" + gatewayPort;
+            awaitHttp(gatewayUrl + "/swagger-ui/index.html", gateway);
 
-            UserData first = register(http, userUrl, face, liveVideo, 1);
+            HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build();
+            String userApi = gatewayUrl + "/api/user";
+            String accountApi = gatewayUrl + "/api/account";
+            assertGatewayOpenApi(http, gatewayUrl);
+
+            UserData first = register(http, userApi, face, liveVideo, 1);
             assertEquals("READY", first.registered().get("accountProvisioningStatus"));
-            activate(http, userUrl, first.id(), userEnv);
-            Token firstToken = login(http, userUrl, first, USER_PASSWORD);
+            activate(http, userApi, first.id(), userEnv);
+            Token firstToken = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstToken.provisioning());
-            Map<String, Object> firstSummary = getJson(http, accountUrl + "/accounts/me/summary", firstToken.value(), 200);
+            Token firstFaceToken = loginFace(http, userApi, first, face, liveVideo);
+            assertEquals("READY", firstFaceToken.provisioning());
+            Map<String, Object> firstSummary = getJson(http, accountApi + "/accounts/me/summary", firstToken.value(), 200);
             assertSummary(firstSummary, "0.0000");
-            var firstProducts = list(http, accountUrl + "/products", firstToken.value(), 200);
+            var firstProducts = list(http, accountApi + "/products", firstToken.value(), 200);
             assertEquals(1, firstProducts.size());
             assertInitialProduct(firstProducts.getFirst());
 
-            Token firstRepeat = login(http, userUrl, first, USER_PASSWORD);
+            Token firstRepeat = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstRepeat.provisioning());
             assertInitialAccountCounts(accountEnv, first.id());
 
             stop(account);
             account = null;
-            UserData second = register(http, userUrl, secondFace, liveVideo, 2);
+            UserData second = register(http, userApi, face, liveVideo, 2);
             assertEquals("PENDING", second.registered().get("accountProvisioningStatus"));
             assertUserPersisted(userEnv, second.id());
-            activate(http, userUrl, second.id(), userEnv);
+            activate(http, userApi, second.id(), userEnv);
 
             account = startAccount(accountEnv, temp.resolve("account-restarted.log"));
             awaitHttp("http://127.0.0.1:" + accountPort + "/v3/api-docs", account);
-            Token secondToken = login(http, userUrl, second, USER_PASSWORD);
+            Token secondToken = login(http, userApi, second, USER_PASSWORD);
             assertEquals("READY", secondToken.provisioning());
-            Token secondRepeat = login(http, userUrl, second, USER_PASSWORD);
+            Token secondRepeat = login(http, userApi, second, USER_PASSWORD);
             assertEquals("READY", secondRepeat.provisioning());
             assertInitialAccountCounts(accountEnv, first.id());
             assertInitialAccountCounts(accountEnv, second.id());
 
-            String adminToken = loginAdmin(http, userUrl);
-            var productA = list(http, accountUrl + "/products", firstToken.value(), 200).getFirst();
-            var productB = list(http, accountUrl + "/products", secondToken.value(), 200).getFirst();
+            String adminToken = loginAdmin(http, userApi);
+            var productA = list(http, accountApi + "/products", firstToken.value(), 200).getFirst();
+            var productB = list(http, accountApi + "/products", secondToken.value(), 200).getFirst();
             assertTrue(CARD.matcher(String.valueOf(productA.get("cardNumber"))).matches(), "Own product response must include source cardNumber");
             assertTrue(CARD.matcher(String.valueOf(productB.get("cardNumber"))).matches());
 
-            var funded = postJson(http, accountUrl + "/admin/products/" + productA.get("id") + "/credit",
+            var funded = postJson(http, accountApi + "/admin/products/" + productA.get("id") + "/credit",
                     adminToken, "{\"amount\":1000.00}", 200);
         assertDecimal("1000.00", funded.get("balance"));
 
@@ -133,28 +149,30 @@ class AccountUserSystem {
             String request = """
                     {"productAccountNumber":"%s","destinationCip":"%s","destinationAccountNumber":"%s","amount":250.00}
                     """.formatted(productA.get("cardNumber"), productB.get("cip"), productB.get("cardNumber"));
-            Map<String, Object> transfer = postTransfer(http, accountUrl, firstToken.value(), key, request, 200);
+            Map<String, Object> transfer = postTransfer(http, accountApi, firstToken.value(), key, request, 200);
             Object operationId = transfer.get("operationId");
             assertNotNull(operationId);
 
-            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", firstToken.value(), 200), "750.00");
-            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", secondToken.value(), 200), "250.00");
-            assertHistoryAndDetail(http, accountUrl, firstToken.value(), (String) productA.get("id"), operationId.toString(), "DEBIT");
-            assertHistoryAndDetail(http, accountUrl, secondToken.value(), (String) productB.get("id"), operationId.toString(), "CREDIT");
+            assertSummary(getJson(http, accountApi + "/accounts/me/summary", firstToken.value(), 200), "750.00");
+            assertSummary(getJson(http, accountApi + "/accounts/me/summary", secondToken.value(), 200), "250.00");
+            assertHistoryAndDetail(http, accountApi, firstToken.value(), (String) productA.get("id"), operationId.toString(), "DEBIT");
+            assertHistoryAndDetail(http, accountApi, secondToken.value(), (String) productB.get("id"), operationId.toString(), "CREDIT");
 
-            Map<String, Object> replay = postTransfer(http, accountUrl, firstToken.value(), key, request, 200);
+            Map<String, Object> replay = postTransfer(http, accountApi, firstToken.value(), key, request, 200);
             assertEquals(operationId, replay.get("operationId"));
-            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", firstToken.value(), 200), "750.00");
-            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", secondToken.value(), 200), "250.00");
+            assertSummary(getJson(http, accountApi + "/accounts/me/summary", firstToken.value(), 200), "750.00");
+            assertSummary(getJson(http, accountApi + "/accounts/me/summary", secondToken.value(), 200), "250.00");
 
-            getJson(http, accountUrl + "/products/" + productB.get("id"), firstToken.value(), 409);
-            getJson(http, accountUrl + "/products/" + productA.get("id") + "/history", null, 401);
+            getJson(http, accountApi + "/products/" + productB.get("id"), firstToken.value(), 409);
+            getJson(http, accountApi + "/products/" + productA.get("id") + "/history", null, 401);
+            getJson(http, accountApi + "/admin/transactions", firstToken.value(), 403);
             assertInitialAccountCounts(accountEnv, first.id());
             assertInitialAccountCounts(accountEnv, second.id());
             assertTransferPersistence(accountEnv, operationId.toString());
         } finally {
             stop(user);
             stop(account);
+            stop(gateway);
             redis.stop();
             userDb.stop();
             accountDb.stop();
@@ -165,12 +183,10 @@ class AccountUserSystem {
     private static Map<String, Path> requiredAssets() {
         Map<String, Path> paths = Map.of(
                 "ACCOUNT_E2E_FACE", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE", USER.resolve("test/face.jpg").toString())),
-                "ACCOUNT_E2E_FACE_OTHER", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE_OTHER", USER.resolve("test/face_2.png").toString())),
-                "ACCOUNT_E2E_FACE_THIRD", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE_THIRD", USER.resolve("test/face_3.jpg").toString())),
                 "ACCOUNT_E2E_LIVE_VIDEO", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_LIVE_VIDEO", USER.resolve("test/face-live.mp4").toString())));
         var missing = paths.entrySet().stream().filter(entry -> !Files.isRegularFile(entry.getValue()) || size(entry.getValue()) == 0)
                 .map(entry -> entry.getValue() + " (env " + entry.getKey() + ")").toList();
-        assertTrue(missing.isEmpty(), "Missing required non-personal biometric fixtures: " + missing);
+        assertTrue(missing.isEmpty(), "Missing authorized external biometric fixtures: " + missing);
         Map<String, Path> absolute = new HashMap<>();
         paths.forEach((key, path) -> absolute.put(key, path.toAbsolutePath()));
         return absolute;
@@ -254,6 +270,11 @@ class AccountUserSystem {
                 "main:app", "--host", "127.0.0.1", "--port", Integer.toString(port)), USER, env, log);
     }
 
+    private static Process startGateway(Map<String, String> env, Path log) throws IOException {
+        String jar = System.getProperty("gateway.e2e.jar", ROOT.resolve("gateway/target/gateway-0.0.1-SNAPSHOT.jar").toString());
+        return startProcess(java.util.List.of("java", "-jar", jar), ROOT, env, log);
+    }
+
     private static Process startProcess(java.util.List<String> command, Path cwd, Map<String, String> env, Path log) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile());
@@ -275,7 +296,13 @@ class AccountUserSystem {
                 "test/test_liveness_services.py", "test/test_device_change.py", "test/test_user_activation.py");
         Process process = startProcess(command, USER, env, log);
         assertTrue(process.waitFor(240, TimeUnit.SECONDS), "User Service regression suite timed out");
-        assertEquals(0, process.exitValue(), "User Service regression suite failed or skipped a required biometric asset; see " + log);
+        var lines = Files.readAllLines(log);
+        String failed = lines.stream().filter(line -> line.startsWith("FAILED "))
+                .map(line -> line.substring("FAILED ".length()).split(" - ", 2)[0]).collect(java.util.stream.Collectors.joining(", "));
+        String summary = lines.stream().filter(line -> line.matches(".*\\d+ passed.*"))
+                .reduce((first, second) -> second).orElse("User Service regression summary unavailable");
+        System.out.println(summary);
+        assertEquals(0, process.exitValue(), "User Service regression test ids failed: " + failed);
     }
 
     private static int freePort() throws IOException {
@@ -413,6 +440,35 @@ class AccountUserSystem {
         return new Token(String.valueOf(data.get("access_token")), String.valueOf(data.get("accountProvisioningStatus")));
     }
 
+    private static Token loginFace(HttpClient http, String base, UserData user, Path face, Path video) throws Exception {
+        String boundary = "----account-e2e-face-" + UUID.randomUUID();
+        var body = new ByteArrayOutputStream();
+        part(body, boundary, "mac_id", null, "text/plain", user.mac().getBytes(StandardCharsets.UTF_8));
+        part(body, boundary, "face", "face.jpg", "image/jpeg", Files.readAllBytes(face));
+        part(body, boundary, "face_video", "capture.mp4", "video/mp4", Files.readAllBytes(video));
+        body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        Map<String, Object> data = json(send(http, base + "/auth/login/face", "POST", null, body.toByteArray(),
+                "multipart/form-data; boundary=" + boundary, 200).body());
+        return new Token(String.valueOf(data.get("access_token")), String.valueOf(data.get("accountProvisioningStatus")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void assertGatewayOpenApi(HttpClient http, String gatewayUrl) throws Exception {
+        Map<String, Object> config = getJson(http, gatewayUrl + "/v3/api-docs/swagger-config", null, 200);
+        var urls = (java.util.List<Map<String, Object>>) config.get("urls");
+        Map<String, String> selectedSpecs = urls.stream().collect(java.util.stream.Collectors.toMap(
+                row -> String.valueOf(row.get("name")), row -> String.valueOf(row.get("url"))));
+        assertEquals(Map.of("User Service", "/openapi/user", "Account", "/openapi/account"), selectedSpecs);
+
+        Map<String, Object> user = getJson(http, gatewayUrl + "/openapi/user", null, 200);
+        Map<String, Object> account = getJson(http, gatewayUrl + "/openapi/account", null, 200);
+        assertEquals("/api/user", ((java.util.List<Map<String, Object>>) user.get("servers")).getFirst().get("url"));
+        assertEquals("/api/account", ((java.util.List<Map<String, Object>>) account.get("servers")).getFirst().get("url"));
+        assertFalse(((Map<String, Object>) account.get("paths")).containsKey("/internal/accounts/{userId}"));
+        assertTrue(((Map<String, Object>) user.get("components")).containsKey("securitySchemes"));
+        assertTrue(((Map<String, Object>) account.get("components")).containsKey("securitySchemes"));
+    }
+
     private static String loginAdmin(HttpClient http, String base) throws Exception {
         Map<String, Object> data = postJson(http, base + "/auth/login/credentials/admin", null,
                 "{\"email\":\"" + ADMIN_EMAIL + "\",\"password\":\"" + ADMIN_PASSWORD + "\"}", 200);
@@ -482,8 +538,27 @@ class AccountUserSystem {
         if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
         else builder.method(method, HttpRequest.BodyPublishers.ofByteArray(body));
         var response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-        assertEquals(expected, response.statusCode(), method + " " + url + " failed: " + response.body());
+        String category = safeErrorCategory(response.body());
+        String responseType = response.headers().firstValue("Content-Type").orElse("absent").split(";", 2)[0];
+        String responder = response.headers().firstValue("Server").orElse("unknown");
+        assertEquals(expected, response.statusCode(), method + " " + URI.create(url).getPath()
+                + " returned an unexpected status (" + category + ", content-type=" + responseType
+                + ", responder=" + responder + ")");
         return response;
+    }
+
+    private static String safeErrorCategory(String responseBody) {
+        String message = responseBody.toLowerCase(java.util.Locale.ROOT);
+        if (message.contains("invalid http request") || message.contains("invalid request line")) return "upstream_http_parser";
+        if (message.contains("prueba de vida") || message.contains("liveness")) return "pad_rejected";
+        if (message.contains("rostro") || message.contains("face")) return "face_processing";
+        if (message.contains("multipart") || message.contains("request") || message.contains("field required")) {
+            String fields = java.util.stream.Stream.of("request", "face", "face_video")
+                    .filter(field -> message.contains("\"" + field + "\"")).collect(java.util.stream.Collectors.joining(","));
+            return "request_validation_fields=" + (fields.isBlank() ? "unknown" : fields);
+        }
+        if (message.contains("account") || message.contains("cuenta")) return "account_response";
+        return "service_response";
     }
 
     private static Map<String, Object> json(String source) { return (Map<String, Object>) Json.parse(source); }

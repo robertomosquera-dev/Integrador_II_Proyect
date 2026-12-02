@@ -22,6 +22,7 @@ def test_new_user_registers_inactive(
     auth_client: TestClient,
     registration_request: UserRequest,
     registration_photo: bytes,
+    authorized_liveness_video: bytes,
     db_session: Session,
 ):
     response = auth_client.post(
@@ -29,7 +30,7 @@ def test_new_user_registers_inactive(
         data={"request": registration_request.model_dump_json()},
         files={
             "face": ("face.jpg", registration_photo, "image/jpeg"),
-            "face_video": ("video.mp4", b"video-pendiente", "video/mp4"),
+            "face_video": ("video.mp4", authorized_liveness_video, "video/mp4"),
         },
     )
 

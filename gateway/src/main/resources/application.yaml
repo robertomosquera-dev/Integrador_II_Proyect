@@ -40,6 +40,19 @@ spring:
                 - RemoveRequestHeader=X-Admin-Id
                 - RemoveRequestHeader=X-Internal-Token
                 - RemoveRequestHeader=HTTP2-Settings
+            - id: transaction-service
+              uri: ${TRANSACTION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/transaction/**
+              filters:
+                - StripPrefix=2
+                - RemoveRequestHeader=X-User-Id
+                - RemoveRequestHeader=X-User-Email
+                - RemoveRequestHeader=X-User-Type
+                - RemoveRequestHeader=X-Principal-Type
+                - RemoveRequestHeader=X-Admin-Id
+                - RemoveRequestHeader=X-Internal-Token
+                - RemoveRequestHeader=HTTP2-Settings
             - id: user-openapi
               uri: ${USER_SERVICE_URL:http://localhost:8000}
               predicates:
@@ -50,6 +63,12 @@ spring:
               uri: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
               predicates:
                 - Path=/openapi/account
+              filters:
+                - SetPath=/v3/api-docs
+            - id: transaction-openapi
+              uri: ${TRANSACTION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/openapi/transaction
               filters:
                 - SetPath=/v3/api-docs
 
@@ -66,4 +85,6 @@ springdoc:
         url: /openapi/user
       - name: Account
         url: /openapi/account
+      - name: Transaction
+        url: /openapi/transaction
     urls-primary-name: User Service

@@ -21,9 +21,9 @@ public class SecurityConfiguration {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/internal/**", "/api/user/internal/**", "/api/account/internal/**")
+                        .requestMatchers("/internal/**", "/api/user/internal/**", "/api/account/internal/**", "/api/transaction/internal/**")
                         .denyAll()
-                        .requestMatchers("/openapi/user", "/openapi/account", "/swagger-ui/**", "/swagger-ui.html",
+                        .requestMatchers("/openapi/user", "/openapi/account", "/openapi/transaction", "/swagger-ui/**", "/swagger-ui.html",
                                 "/v3/api-docs/swagger-config", "/webjars/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST,

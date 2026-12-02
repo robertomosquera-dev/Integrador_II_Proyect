@@ -49,6 +49,8 @@ class GatewayApplicationTests {
     private static final AtomicReference<Captured> accountLast = new AtomicReference<>();
     private static HttpServer userServer;
     private static HttpServer accountServer;
+    private static HttpServer transactionServer;
+    private static final AtomicReference<Captured> transactionLast = new AtomicReference<>();
     private static KeyPair signingKeys;
     private static Path publicKeyFile;
 
@@ -68,6 +70,7 @@ class GatewayApplicationTests {
                 publicKeyFile.toFile().setReadable(true, true);
                 TestPropertySourceUtils.addInlinedPropertiesToEnvironment(context,
                         "USER_SERVICE_URL=http://127.0.0.1:" + userServer.getAddress().getPort(),
+                        "TRANSACTION_SERVICE_URL=http://127.0.0.1:" + transactionServer.getAddress().getPort(),
                         "ACCOUNT_SERVICE_URL=http://127.0.0.1:" + accountServer.getAddress().getPort(),
                         "gateway.security.public-key=file:" + publicKeyFile,
                         "gateway.security.issuer=" + ISSUER,
@@ -84,6 +87,7 @@ class GatewayApplicationTests {
 
     @AfterAll static void stopUpstreams() throws IOException {
         if (userServer != null) userServer.stop(0);
+        if (transactionServer != null) transactionServer.stop(0);
         if (accountServer != null) accountServer.stop(0);
         if (publicKeyFile != null) Files.deleteIfExists(publicKeyFile);
     }
@@ -101,6 +105,18 @@ class GatewayApplicationTests {
         assertNull(captured.header("X-User-Id"));
         assertNull(captured.header("X-User-Email"));
         assertNull(captured.header("X-Internal-Token"));
+    }
+
+    @Test void routesTransfersAndDocumentsTransaction() throws Exception {
+        var token = signedToken();
+        assertEquals(401, send("GET","/api/transaction/transfers/id",new byte[0],null,null,false).statusCode());
+        assertEquals(202, send("GET","/api/transaction/transfers/id",new byte[0],null,token,true).statusCode());
+        assertEquals("/transfers/id",transactionLast.get().pathAndQuery());
+        assertEquals("Bearer "+token,transactionLast.get().header("Authorization"));
+        assertNull(transactionLast.get().header("X-Internal-Token"));
+        assertEquals(403, send("GET","/api/transaction/internal/accounts",new byte[0],null,token,false).statusCode());
+        assertEquals(200, send("GET","/openapi/transaction",new byte[0],null,null,false).statusCode());
+        assertEquals("/v3/api-docs",transactionLast.get().pathAndQuery());
     }
 
     @Test void forwardsMultipartWithoutChangingItsPayload() throws Exception {
@@ -171,6 +187,7 @@ class GatewayApplicationTests {
         assertTrue(config.contains("\"name\":\"User Service\""));
         assertTrue(config.contains("\"url\":\"/openapi/user\""));
         assertTrue(config.contains("\"name\":\"Account\""));
+        assertTrue(config.contains("\"url\":\"/openapi/transaction\""));
         assertTrue(config.contains("\"url\":\"/openapi/account\""));
         String userSpec = new String(send("GET", "/openapi/user", new byte[0], null, null, false).body(), StandardCharsets.UTF_8);
         String accountSpec = new String(send("GET", "/openapi/account", new byte[0], null, null, false).body(), StandardCharsets.UTF_8);
@@ -211,6 +228,7 @@ class GatewayApplicationTests {
 
     private static void startUpstreams() throws IOException {
         userServer = server(userLast, 201, "User Service", "/api/user");
+        transactionServer = server(transactionLast, 202, "Transaction", "/api/transaction");
         accountServer = server(accountLast, 202, "Account", "/api/account");
     }
 

@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: account
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: account-postgres
+      maximum-pool-size: ${DB_ACCOUNT_POOL_MAX:8}
+      minimum-idle: ${DB_ACCOUNT_POOL_MIN:2}
+      connection-timeout: ${DB_ACCOUNT_POOL_ACQUIRE_MS:5000}
+      validation-timeout: ${DB_ACCOUNT_POOL_VALIDATE_MS:2000}
+      idle-timeout: ${DB_ACCOUNT_POOL_IDLE_MS:300000}
+      max-lifetime: ${DB_ACCOUNT_POOL_LIFETIME_MS:1500000}
+      data-source-properties:
+        connectTimeout: ${DB_ACCOUNT_CONNECT_TIMEOUT_SECONDS:5}
+        options: "-c statement_timeout=30000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=60000"
+  jpa:
+    generate-ddl: false
+    show-sql: false
+    hibernate:
+      ddl-auto: none
+mcc:
+  user: ${MCC_USER:http://localhost:3000}

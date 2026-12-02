@@ -1,0 +1,54 @@
+package com.bup.account.infrastructure.persistence.adapter;
+
+import com.bup.account.application.port.out.AccountRepositoryPort;
+import com.bup.account.domain.model.Account;
+import com.bup.account.infrastructure.mapper.AccountPersistenceMapper;
+import com.bup.account.infrastructure.persistence.entity.AccountEntity;
+import com.bup.account.infrastructure.persistence.repository.SpringDataAccountRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+
+@Repository
+@RequiredArgsConstructor
+public class JpaAccountRepositoryAdapter implements AccountRepositoryPort {
+
+    private final SpringDataAccountRepository repository;
+
+    private final AccountPersistenceMapper mapper;
+
+    //Por ahora algo simple, luego puede cambiar
+    @Override
+    public Account create(Account accountEntity) {
+        AccountEntity entity = mapper.toEntity(accountEntity);
+        // saveAndFlush y no save: con el caso de uso dentro de una transaccion, el INSERT se
+        // aplazaria hasta el commit y @CreationTimestamp aun no habria escrito created_at.
+        entity = repository.saveAndFlush(entity);
+        return mapper.toDomain(entity);
+    }
+
+    @Override
+    public Optional<Account> findByUserId(UUID userId) {
+        return repository.findByUserId(userId).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<Account> findByUserIdForUpdate(UUID userId) {
+        return repository.findByUserIdForUpdate(userId).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<Account> findById(UUID accountId) {
+        return repository.findById(accountId).map(mapper::toDomain);
+    }
+
+    @Override
+    public Account update(Account account) {
+        AccountEntity entity = mapper.toEntity(account);
+        entity = repository.saveAndFlush(entity);
+        return mapper.toDomain(entity);
+    }
+}

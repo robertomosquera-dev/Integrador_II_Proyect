@@ -120,6 +120,10 @@ class GatewayApplicationTests {
         assertArrayEquals(body, userLast.get().body());
         assertTrue(userLast.get().header("Content-Type").startsWith("multipart/form-data"));
         assertTrue(userLast.get().header("Content-Type").contains(boundary));
+        assertNull(userLast.get().header("Upgrade"), "HTTP/2 cleartext upgrade must not be sent to the HTTP/1.1 upstream");
+        assertNull(userLast.get().header("HTTP2-Settings"), "HTTP/2 settings must not be sent to the HTTP/1.1 upstream");
+        assertFalse(userLast.get().header("Connection") != null
+                && userLast.get().header("Connection").toLowerCase(java.util.Locale.ROOT).contains("upgrade"));
         assertNull(userLast.get().header("X-User-Id"));
         assertNull(userLast.get().header("X-Internal-Token"));
     }
@@ -135,7 +139,10 @@ class GatewayApplicationTests {
         assertEquals(401, send("GET", "/api/account/accounts/me/summary", new byte[0], null,
                 signedToken(ISSUER, AUDIENCE, Instant.now().minusSeconds(10), List.of("users.read")), false).statusCode());
         String valid = signedToken();
-        String invalidSignature = valid.substring(0, valid.length() - 1) + (valid.endsWith("a") ? "b" : "a");
+        int signatureStart = valid.lastIndexOf('.') + 1;
+        char signatureFirstChar = valid.charAt(signatureStart);
+        String invalidSignature = valid.substring(0, signatureStart)
+                + (signatureFirstChar == 'A' ? 'B' : 'A') + valid.substring(signatureStart + 1);
         assertEquals(401, send("GET", "/api/account/accounts/me/summary", new byte[0], null, invalidSignature, false).statusCode());
         assertEquals(401, send("GET", "/api/account/accounts/me/summary", new byte[0], null,
                 signedToken(ISSUER, AUDIENCE, Instant.now().plusSeconds(300), "users.read"), false).statusCode());

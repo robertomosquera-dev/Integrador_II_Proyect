@@ -4,7 +4,7 @@
 
 Gateway ya usa Spring Cloud Gateway **Server MVC** (Spring Boot 4.2.0, Spring Cloud 2026.0.0 / Gateway 5.1.0, Java configurado 25; este entorno dispone de JDK 25). User Service es FastAPI y Account es Spring Boot. Se conserva MVC, las rutas y la emisión/validación JWT existentes; se añade solo el cableado necesario, documentación OpenAPI y pruebas de proceso.
 
-La prueba conjunta existente `scripts/account-e2e.sh` / `AccountUserSystem` ya inicia Account y User Service con bases separadas, RSA temporal, outbox sin entrega y HTTP real. Se adaptará para añadir Gateway y enviar por él las peticiones de cliente. Aprovisionamiento User Service → Account permanece directo e interno. Las rutas internas no se exponen por Gateway.
+La prueba conjunta existente `scripts/account-e2e.sh` / `AccountUserSystem` inicia Account, User Service y Gateway con bases separadas, RSA temporal, outbox sin entrega y HTTP real. Las peticiones de cliente pasan por Gateway; el aprovisionamiento User Service → Account permanece directo e interno. Las rutas internas no se exponen por Gateway.
 
 ## Contrato externo
 
@@ -18,6 +18,12 @@ La prueba conjunta existente `scripts/account-e2e.sh` / `AccountUserSystem` ya i
 
 Pruebas Gateway verifican destino/path/query/header/status, multipart, JWT válido/inválido, bloqueo interno y ambas especificaciones con `servers` públicos. Los recorridos de proceso reutilizan el runner único y sus dos recursos biométricos externos, sin simular HTTP, persistencia, firma/verificación ni outbox.
 
-Criterios: archivos biométricos y su historial no están en las referencias Git saneadas; copias de prueba están fuera del repositorio e ignoradas/no indexadas; rutas, seguridad y Swagger funcionan; runner completa registro/activación/login, recuperación `PENDING → READY`, transferencias y consultas mediante Gateway. Si el material disponible no cubre identidades distintas que exige una prueba negativa, se reportará como pendiente, sin duplicar identidades ni simular biometría.
+### Hallazgo de transporte multipart (corregido)
 
-Verificación: `JAVA_HOME=$HOME/.sdkman/candidates/java/25.0.4-amzn ./account/mvnw -f gateway/pom.xml test`; `./scripts/account-e2e.sh`; `./account/mvnw clean verify`; regresiones User Service que usan fixtures y sus demás regresiones directas. El runner recibe `ACCOUNT_E2E_FACE` y `ACCOUNT_E2E_LIVE_VIDEO` como rutas externas; jamás escribe los archivos en logs o artefactos.
+La comparación con Uvicorn real confirmó que el `RestClient` saliente del Gateway usaba el cliente JDK con `HTTP_2` por defecto sobre `http://`, iniciando h2c (`Upgrade: h2c`, `Connection: Upgrade, HTTP2-Settings`). Uvicorn solo sirve HTTP/1.1 y respondía 400 antes de procesar el cuerpo. El multipart tenía boundary y longitud válidos. El Gateway ahora usa HTTP/1.1 hacia upstream, conserva el `Content-Type`/boundary y transmite el cuerpo con framing chunked; además elimina `HTTP2-Settings`, que no quedaba eliminado solo al retirar los headers hop-by-hop `Connection` y `Upgrade`.
+
+Criterio de regresión: una petición h2c-capable del cliente debe llegar a Uvicorn como HTTP/1.1 sin `Upgrade` ni `HTTP2-Settings`; el runner compara registro HTTP/1.1 directo con registro real a través de Gateway usando Uvicorn, biometría y bases reales de prueba. La prueba de unit testing valida framing contra un upstream HTTP y el runner valida el comportamiento contra Uvicorn real.
+
+Criterios: fixtures biométricos locales están ignorados, fuera del índice e historial; rutas, seguridad y Swagger funcionan; runner completa registro/activación/login, recuperación `PENDING → READY`, transferencias y consultas mediante Gateway. Las pruebas negativas biométricas conservan identidades distintas. La matriz de cuentas de tres personas requiere una tercera identidad facial además de `phone_true.jpeg` y `phone_false.jpeg`; un fotograma del video pertenece a la primera identidad y no la sustituye.
+
+Verificación: `JAVA_HOME=$HOME/.sdkman/candidates/java/25.0.4-amzn ./account/mvnw -f gateway/pom.xml clean verify`; `./scripts/account-e2e.sh`; `./account/mvnw clean verify`; regresiones User Service que usan fixtures y sus demás regresiones directas. El runner/fixtures reciben `ACCOUNT_E2E_FACE`, `ACCOUNT_E2E_FACE_OTHER` y `ACCOUNT_E2E_LIVE_VIDEO` como rutas externas; jamás escriben los archivos en logs o artefactos.

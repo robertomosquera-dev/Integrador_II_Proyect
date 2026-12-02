@@ -26,6 +26,7 @@ spring:
                 - RemoveRequestHeader=X-Principal-Type
                 - RemoveRequestHeader=X-Admin-Id
                 - RemoveRequestHeader=X-Internal-Token
+                - RemoveRequestHeader=HTTP2-Settings
             - id: account-service
               uri: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
               predicates:
@@ -38,6 +39,7 @@ spring:
                 - RemoveRequestHeader=X-Principal-Type
                 - RemoveRequestHeader=X-Admin-Id
                 - RemoveRequestHeader=X-Internal-Token
+                - RemoveRequestHeader=HTTP2-Settings
             - id: user-openapi
               uri: ${USER_SERVICE_URL:http://localhost:8000}
               predicates:

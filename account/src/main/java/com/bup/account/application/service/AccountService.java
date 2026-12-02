@@ -25,7 +25,6 @@ import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.AccountStatusHistory;
 import com.bup.account.domain.model.Product;
 import com.bup.account.domain.model.ProductStatus;
-import com.bup.account.infrastructure.client.UserClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,8 +52,6 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
     private final CreateProductUseCase createProductUseCase;
 
     private final CurrentUserPort currentUserPort;
-
-    private final UserClient userClient;
 
     private final AccountDtoMapper accountDtoMapper;
 

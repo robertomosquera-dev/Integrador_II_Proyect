@@ -15,14 +15,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(AccountSecurityWebTest.Probe.class)
-@Import({SecurityConfig.class, JwtCurrentUserAdapter.class, TestSecurityConfiguration.class, AccountSecurityWebTest.Probe.class})
+@Import({SecurityConfig.class, TestSecurityConfiguration.class, AccountSecurityWebTest.Probe.class})
 class AccountSecurityWebTest {
     @Autowired MockMvc mvc;
     static final UUID USER = UUID.fromString("00000000-0000-0000-0000-000000000001");
     @RestController static class Probe {
         private final CurrentUserPort current;
         Probe(CurrentUserPort current) { this.current = current; }
-        @GetMapping("/accounts/me/summary") Map<String,Object> me() { return Map.of("userId",current.getCurrentUserId()); }
+        @GetMapping("/accounts/me/summary") Map<String,Object> me() {
+            var identity = current.getCurrentPrincipal();
+            return Map.of("userId", identity.subjectId(), "principalType", identity.principalType(),
+                    "permissions", identity.permissions());
+        }
         @GetMapping("/admin/users/{id}/account") String admin() { return "ok"; }
         @PatchMapping("/accounts/{id}/status") String state() { return "ok"; }
         @PostMapping("/admin/products/{id}/credit") String credit() { return "ok"; }
@@ -33,6 +37,18 @@ class AccountSecurityWebTest {
                 .header("X-User-Id",UUID.randomUUID()).header("X-User-Email","forged@example.test"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(USER.toString()));
         mvc.perform(get("/accounts/me/summary").header("X-User-Id",USER)).andExpect(status().isUnauthorized());
+    }
+    @Test void principal_claims_are_exposed_through_the_current_user_abstraction() throws Exception {
+        mvc.perform(get("/accounts/me/summary").with(TestAuth.user(USER))
+                        .header("X-User-Id", UUID.randomUUID())
+                        .header("X-User-Email", "spoofed@example.test")
+                        .header("X-User-FullName", "Spoofed")
+                        .header("X-User-Full-Name", "Also spoofed"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(USER.toString()))
+                .andExpect(jsonPath("$.principalType").value("user"))
+                .andExpect(jsonPath("$.permissions").isArray())
+                .andExpect(jsonPath("$.permissions[0]").value("users.read"));
     }
     @ParameterizedTest @ValueSource(strings={"expired","signature","issuer","audience","sub","principal","permissions","permissionElement","names","missingExpiry"})
     void rejects_invalid_tokens(String flaw) throws Exception {

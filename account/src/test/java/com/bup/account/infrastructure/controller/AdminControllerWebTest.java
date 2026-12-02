@@ -1,5 +1,6 @@
 package com.bup.account.infrastructure.controller;
 
+import com.bup.account.application.dto.AccountResponse;
 import com.bup.account.application.dto.PageResponse;
 import com.bup.account.application.port.in.ChangeAccountStatusUseCase;
 import com.bup.account.application.port.in.GetAccountByUserUseCase;
@@ -60,6 +61,19 @@ class AdminControllerWebTest {
         verify(transactions).getTransactions(eq(new BigDecimal("10")), eq(new BigDecimal("20")), pageable.capture());
         assertThat(pageable.getValue().getPageSize()).isEqualTo(20);
         assertThat(pageable.getValue().getSort().getOrderFor("createdAt").getDirection()).isEqualTo(Sort.Direction.DESC);
+    }
+
+    @Test
+    void consulta_admin_separa_el_subject_del_admin_del_usuario_objetivo() throws Exception {
+        UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000010");
+        UUID ownerId = UUID.fromString("00000000-0000-0000-0000-000000000099");
+        when(account.getAccountByUserId(ownerId)).thenReturn(null);
+
+        mvc.perform(get("/admin/users/{userId}/account", ownerId)
+                        .with(com.bup.account.support.security.TestAuth.admin(adminId)))
+                .andExpect(status().isOk());
+
+        verify(account).getAccountByUserId(ownerId);
     }
 
     @Test

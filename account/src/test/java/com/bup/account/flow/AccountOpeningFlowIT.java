@@ -35,8 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Recorrido completo Account -> Product: HTTP -> controller -> caso de uso -> puerto ->
  * adaptador JPA -> PostgreSQL real levantado con Testcontainers.
  * <p>
- * El usuario llega por la cabecera {@code X-User-Id}, que es lo que hoy simula el token; ningun
- * DTO ni ninguna URL lo lleva.
+ * El usuario llega en el JWT de prueba firmado; ningún DTO de la operación recibe su identidad.
  * <p>
  * El esquema real se prepara mediante Flyway y se valida con Hibernate.
  */

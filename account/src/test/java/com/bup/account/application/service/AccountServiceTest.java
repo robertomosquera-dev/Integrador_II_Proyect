@@ -20,7 +20,6 @@ import com.bup.account.domain.model.AccountStatusHistory;
 import com.bup.account.domain.model.Product;
 import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.domain.model.ProductType;
-import com.bup.account.infrastructure.client.UserClient;
 import com.bup.account.support.data.AccountTestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,9 +70,6 @@ class AccountServiceTest {
     private CurrentUserPort currentUserPort;
 
     @Mock
-    private UserClient userClient;
-
-    @Mock
     private ProductRepositoryPort productRepositoryPort;
 
     @Captor
@@ -98,7 +94,6 @@ class AccountServiceTest {
     void setUp() {
         service = new AccountService(accountRepositoryPort, accountStatusHistoryRepositoryPort,
                 accountEventPublisherPort, createProductUseCase, currentUserPort,
-                userClient,
                 Mappers.getMapper(AccountDtoMapper.class), productRepositoryPort,
                 Mappers.getMapper(ProductDtoMapper.class));
     }

@@ -2,11 +2,26 @@ spring:
   application:
     name: Transaction
   datasource:
-    username: root
-    password: 1134
-    url: jdbc:postgresql://localhost:5432/transaction
-    driver-class-name: org.postgresql.Driver
+    url: ${TRANSACTION_DB_URL}
+    username: ${TRANSACTION_DB_USERNAME}
+    password: ${TRANSACTION_DB_PASSWORD}
   jpa:
-    generate-ddl: false
+    open-in-view: false
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+server:
+  port: ${TRANSACTION_PORT:8083}
+
+transaction:
+  security:
+    public-key: ${TRANSACTION_JWT_PUBLIC_KEY}
+    issuer: ${TRANSACTION_JWT_ISSUER}
+    audience: ${TRANSACTION_JWT_AUDIENCE}
+  account:
+    url: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+    connect-timeout: ${TRANSACTION_CONNECT_TIMEOUT:2s}
+    read-timeout: ${TRANSACTION_READ_TIMEOUT:5s}

@@ -38,6 +38,23 @@ class AccountControllerWebTest {
     @MockitoBean CreateAccountUseCase create;
     @MockitoBean ChangeAccountStatusUseCase changeStatus;
     @MockitoBean GetAccountStatusHistoryUseCase history;
+    @MockitoBean com.bup.account.application.port.in.GetAccountSummaryUseCase summary;
+
+    @Test
+    void resumen_actual_serializa_el_contrato_sin_otra_lista_de_productos() throws Exception {
+        when(summary.getSummary()).thenReturn(new com.bup.account.application.dto.AccountSummaryResponse(
+                ACCOUNT_ID, AccountStatus.ACTIVE, "PEN", new java.math.BigDecimal("10.1234"), 2, 1));
+        mvc.perform(get("/accounts/me/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID.toString()))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.currency").value("PEN"))
+                .andExpect(jsonPath("$.totalBalance").value(10.1234))
+                .andExpect(jsonPath("$.productsCount").value(2))
+                .andExpect(jsonPath("$.activeProductsCount").value(1))
+                .andExpect(jsonPath("$.products").doesNotExist());
+        verify(summary).getSummary();
+    }
 
     @Test
     void alta_sin_body_devuelve_cuenta_y_location() throws Exception {

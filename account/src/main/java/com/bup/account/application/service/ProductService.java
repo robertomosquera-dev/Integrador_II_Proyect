@@ -3,6 +3,8 @@ package com.bup.account.application.service;
 import com.bup.account.application.dto.CreateProductRequest;
 import com.bup.account.application.dto.DestinationProductResponse;
 import com.bup.account.application.dto.ProductMovementResponse;
+import com.bup.account.application.dto.ProductMovementDetailResponse;
+import com.bup.account.application.dto.PageResponse;
 import com.bup.account.application.dto.ProductResponse;
 import com.bup.account.application.dto.UpdateProductAliasRequest;
 import com.bup.account.application.dto.UpdateProductStatusRequest;
@@ -16,6 +18,8 @@ import com.bup.account.application.port.in.GenerateProductQrUseCase;
 import com.bup.account.application.port.in.GetProductMovementsUseCase;
 import com.bup.account.application.port.in.GetProductUseCase;
 import com.bup.account.application.port.in.GetProductsUseCase;
+import com.bup.account.application.port.in.GetProductHistoryUseCase;
+import com.bup.account.application.port.in.GetProductMovementDetailUseCase;
 import com.bup.account.application.port.in.UpdateProductAliasUseCase;
 import com.bup.account.application.port.in.ValidProductUseCase;
 import com.bup.account.application.port.out.AccountRepositoryPort;
@@ -25,11 +29,14 @@ import com.bup.account.application.port.out.ProductRepositoryPort;
 import com.bup.account.domain.model.Account;
 import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.Product;
+import com.bup.account.domain.model.ProductMovement;
 import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.infrastructure.utils.CodeGenerator;
 import com.google.zxing.WriterException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
@@ -44,7 +51,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ProductService implements CreateProductUseCase, GetProductsUseCase, GetProductUseCase,
         GetProductMovementsUseCase, UpdateProductAliasUseCase, FindDestinationProductUseCase,
-        ValidProductUseCase, GenerateProductQrUseCase, ChangeProductStatusUseCase {
+        ValidProductUseCase, GenerateProductQrUseCase, ChangeProductStatusUseCase, GetProductHistoryUseCase,
+        GetProductMovementDetailUseCase {
 
     /** Moneda unica de la plataforma. */
     private static final String CURRENCY = "PEN";
@@ -158,6 +166,29 @@ public class ProductService implements CreateProductUseCase, GetProductsUseCase,
 
         return productMovementDtoMapper.toResponseList(
                 productMovementRepositoryPort.findByProductId(productId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<ProductMovementResponse> getProductHistory(UUID productId, int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("page must be >= 0 and size must be between 1 and 100");
+        }
+        findOwnedProduct(productId);
+        var movements = productMovementRepositoryPort.findByProductId(productId,
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        return new PageResponse<>(productMovementDtoMapper.toResponseList(movements.getContent()),
+                movements.getNumber(), movements.getSize(), movements.getTotalElements(), movements.getTotalPages());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductMovementDetailResponse getProductMovementDetail(UUID productId, UUID operationId) {
+        findOwnedProduct(productId);
+        ProductMovement movement = productMovementRepositoryPort.findByProductIdAndOperationId(productId, operationId)
+                .orElseThrow(() -> new IllegalArgumentException("Movement not found for product: " + productId
+                        + " and operation: " + operationId));
+        return productMovementDtoMapper.toDetailResponse(movement);
     }
 
     //Esta funcion solo lo puede hacer el usuario, el admin no.

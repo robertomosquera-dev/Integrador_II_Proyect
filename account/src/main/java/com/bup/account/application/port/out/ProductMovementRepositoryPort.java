@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface ProductMovementRepositoryPort {
@@ -14,6 +15,10 @@ public interface ProductMovementRepositoryPort {
 
     /** Movimientos del producto, del mas reciente al mas antiguo. */
     List<ProductMovement> findByProductId(UUID productId);
+
+    Page<ProductMovement> findByProductId(UUID productId, Pageable pageable);
+
+    Optional<ProductMovement> findByProductIdAndOperationId(UUID productId, UUID operationId);
 
     /**
      * Flujo global de movimientos para la tabla del administrador. Los limites de importe son

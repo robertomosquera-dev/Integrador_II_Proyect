@@ -11,15 +11,20 @@ import com.bup.account.application.port.out.ProductMovementRepositoryPort;
 import com.bup.account.application.port.out.ProductRepositoryPort;
 import com.bup.account.application.port.out.TransferEventPublisherPort;
 import com.bup.account.domain.model.Account;
+import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.MovementDirection;
 import com.bup.account.domain.model.Product;
 import com.bup.account.domain.model.ProductMovement;
+import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.support.data.AccountTestData;
 import com.bup.account.support.data.ProductTestData;
 import com.bup.account.support.data.TransferTestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
@@ -41,6 +46,69 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TransferServiceTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.00001", "10.00001", "1000000000000000", "1E+2147483647"})
+    void rechaza_importes_no_representables_antes_de_reservar_o_mover_dinero(String amount) {
+        assertThatThrownBy(() -> service.transfer("invalid-precision", request(amount)))
+                .isInstanceOf(com.bup.account.application.exception.TransferRejectionException.class)
+                .satisfies(error -> assertThat(
+                        ((com.bup.account.application.exception.TransferRejectionException) error).code())
+                        .isEqualTo("INVALID_AMOUNT"));
+        org.mockito.Mockito.verifyNoInteractions(transferExecutionPort, currentUserPort,
+                productRepositoryPort, productMovementRepositoryPort, transferEventPublisherPort);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"USD,PEN", "PEN,USD", "USD,USD"})
+    void vuelve_a_validar_moneda_en_account(String sourceCurrency, String destinationCurrency) {
+        var source = ProductTestData.activeProduct().id(sourceId).balance(new BigDecimal("100"))
+                .currency(sourceCurrency).build();
+        var destination = ProductTestData.activeProduct().id(destinationId).cip(TransferTestData.DESTINATION_CIP)
+                .cardNumber(TransferTestData.DESTINATION_NUMBER).balance(new BigDecimal("50"))
+                .currency(destinationCurrency).build();
+        assertRejectedProducts(source, destination, "INVALID_ACCOUNT");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "sourceProduct,INACTIVE", "sourceProduct,CLOSED",
+            "destinationProduct,INACTIVE", "destinationProduct,CLOSED",
+            "sourceAccount,INACTIVE", "sourceAccount,SUSPENDED", "sourceAccount,CLOSED",
+            "destinationAccount,INACTIVE", "destinationAccount,SUSPENDED", "destinationAccount,CLOSED"
+    })
+    void vuelve_a_validar_estados_de_ambos_productos_y_cuentas(String subject, String state) {
+        var source = ProductTestData.activeProduct().id(sourceId).balance(new BigDecimal("100"));
+        var destination = ProductTestData.activeProduct().id(destinationId).cip(TransferTestData.DESTINATION_CIP)
+                .cardNumber(TransferTestData.DESTINATION_NUMBER).balance(new BigDecimal("50"));
+        switch (subject) {
+            case "sourceProduct" -> source.status(ProductStatus.valueOf(state));
+            case "destinationProduct" -> destination.status(ProductStatus.valueOf(state));
+            case "sourceAccount" -> source.account(AccountTestData.activeAccount().status(AccountStatus.valueOf(state)).build());
+            case "destinationAccount" -> destination.account(AccountTestData.activeAccount().status(AccountStatus.valueOf(state)).build());
+            default -> throw new AssertionError(subject);
+        }
+        assertRejectedProducts(source.build(), destination.build(), "ACCOUNT_BLOCKED");
+    }
+
+    private void assertRejectedProducts(Product source, Product destination, String code) {
+        when(currentUserPort.getCurrentUserId()).thenReturn(account.getUserId());
+        when(productRepositoryPort.findByUserIdAndAccountNumber(account.getUserId(), TransferTestData.SOURCE_NUMBER))
+                .thenReturn(Optional.of(source));
+        when(productRepositoryPort.findByCipAndAccountNumber(TransferTestData.DESTINATION_CIP,
+                TransferTestData.DESTINATION_NUMBER)).thenReturn(Optional.of(destination));
+        when(productRepositoryPort.findById(sourceId)).thenReturn(Optional.of(source));
+        when(productRepositoryPort.findById(destinationId)).thenReturn(Optional.of(destination));
+
+        assertThatThrownBy(() -> service.transfer("rules", request("10.00")))
+                .isInstanceOf(com.bup.account.application.exception.TransferRejectionException.class)
+                .satisfies(error -> assertThat(
+                        ((com.bup.account.application.exception.TransferRejectionException) error).code()).isEqualTo(code));
+        verify(productRepositoryPort, never()).debit(any(), any());
+        verify(productRepositoryPort, never()).credit(any(), any());
+        org.mockito.Mockito.verifyNoInteractions(productMovementRepositoryPort, transferEventPublisherPort);
+        verify(transferExecutionPort, never()).complete(any(), any());
+    }
 
     @Mock
     private ProductRepositoryPort productRepositoryPort;

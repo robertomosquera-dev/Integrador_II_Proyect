@@ -3,6 +3,8 @@ package com.bup.account.infrastructure.controller;
 import com.bup.account.application.dto.*;
 import com.bup.account.application.port.in.*;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
@@ -42,6 +45,10 @@ public class ProductController {
     private final GenerateProductQrUseCase generateProductQrUseCase;
 
     private final ChangeProductStatusUseCase changeProductStatusUseCase;
+
+    private final GetProductHistoryUseCase getProductHistoryUseCase;
+
+    private final GetProductMovementDetailUseCase getProductMovementDetailUseCase;
 
     @PostMapping
     public ResponseEntity<ProductResponse> create(@Valid @RequestBody CreateProductRequest request,
@@ -83,6 +90,19 @@ public class ProductController {
     @GetMapping("/{productId}/movements")
     public ResponseEntity<List<ProductMovementResponse>> findMovements(@PathVariable UUID productId) {
         return ResponseEntity.ok(getProductMovementsUseCase.getProductMovements(productId));
+    }
+
+    @GetMapping("/{productId}/history")
+    public ResponseEntity<PageResponse<ProductMovementResponse>> history(@PathVariable UUID productId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(getProductHistoryUseCase.getProductHistory(productId, page, size));
+    }
+
+    @GetMapping("/{productId}/movements/{operationId}")
+    public ResponseEntity<ProductMovementDetailResponse> movementDetail(@PathVariable UUID productId,
+            @PathVariable UUID operationId) {
+        return ResponseEntity.ok(getProductMovementDetailUseCase.getProductMovementDetail(productId, operationId));
     }
 
     @PostMapping("/valid-product")

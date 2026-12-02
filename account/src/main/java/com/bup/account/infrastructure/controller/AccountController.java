@@ -1,12 +1,14 @@
 package com.bup.account.infrastructure.controller;
 
 import com.bup.account.application.dto.AccountResponse;
+import com.bup.account.application.dto.AccountSummaryResponse;
 import com.bup.account.application.dto.AccountStatusHistoryResponse;
 import com.bup.account.application.dto.StatusChangeResponse;
 import com.bup.account.application.dto.UpdateAccountStatusRequest;
 import com.bup.account.application.port.in.ChangeAccountStatusUseCase;
 import com.bup.account.application.port.in.CreateAccountUseCase;
 import com.bup.account.application.port.in.GetAccountStatusHistoryUseCase;
+import com.bup.account.application.port.in.GetAccountSummaryUseCase;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +36,13 @@ public class AccountController {
     private final ChangeAccountStatusUseCase changeAccountStatusUseCase;
 
     private final GetAccountStatusHistoryUseCase getAccountStatusHistoryUseCase;
+
+    private final GetAccountSummaryUseCase getAccountSummaryUseCase;
+
+    @GetMapping("/me/summary")
+    public ResponseEntity<AccountSummaryResponse> summary() {
+        return ResponseEntity.ok(getAccountSummaryUseCase.getSummary());
+    }
 
     @PostMapping
     public ResponseEntity<AccountResponse> create(UriComponentsBuilder uriBuilder) {

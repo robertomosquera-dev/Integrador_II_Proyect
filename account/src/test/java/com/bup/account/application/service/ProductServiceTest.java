@@ -45,6 +45,35 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ProductServiceTest {
 
+    @Test
+    void historial_ajeno_se_rechaza_antes_de_consultar_movimientos() {
+        UUID productId = ProductTestData.PRODUCT_ID;
+        var other = AccountTestData.activeAccount().userId(UUID.fromString("00000000-0000-0000-0000-000000000002")).build();
+        when(currentUserPort.getCurrentUserId()).thenReturn(currentUserId);
+        when(productRepositoryPort.findById(productId)).thenReturn(Optional.of(
+                ProductTestData.activeProduct().account(other).build()));
+
+        assertThatThrownBy(() -> service.getProductHistory(productId, 0, 20))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Product does not belong to the current user");
+        org.mockito.Mockito.verifyNoInteractions(productMovementRepositoryPort);
+    }
+
+    @Test
+    void detalle_ajeno_se_rechaza_antes_de_buscar_la_operacion() {
+        UUID productId = ProductTestData.PRODUCT_ID;
+        var other = AccountTestData.activeAccount().userId(UUID.fromString("00000000-0000-0000-0000-000000000002")).build();
+        when(currentUserPort.getCurrentUserId()).thenReturn(currentUserId);
+        when(productRepositoryPort.findById(productId)).thenReturn(Optional.of(
+                ProductTestData.activeProduct().account(other).build()));
+
+        assertThatThrownBy(() -> service.getProductMovementDetail(productId,
+                UUID.fromString("00000000-0000-0000-0000-000000000501")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Product does not belong to the current user");
+        org.mockito.Mockito.verifyNoInteractions(productMovementRepositoryPort);
+    }
+
     @Mock
     private ProductRepositoryPort productRepositoryPort;
 

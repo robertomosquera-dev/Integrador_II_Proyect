@@ -1,6 +1,7 @@
 package com.bup.account.application.service;
 
 import com.bup.account.application.dto.AccountResponse;
+import com.bup.account.application.dto.AccountSummaryResponse;
 import com.bup.account.application.dto.AccountStatusChangedEvent;
 import com.bup.account.application.dto.CreateProductRequest;
 import com.bup.account.application.dto.ProductResponse;
@@ -12,6 +13,7 @@ import com.bup.account.application.port.in.ChangeAccountStatusUseCase;
 import com.bup.account.application.port.in.CreateAccountUseCase;
 import com.bup.account.application.port.in.CreateProductUseCase;
 import com.bup.account.application.port.in.GetAccountByUserUseCase;
+import com.bup.account.application.port.in.GetAccountSummaryUseCase;
 import com.bup.account.application.port.out.AccountEventPublisherPort;
 import com.bup.account.application.port.out.AccountRepositoryPort;
 import com.bup.account.application.port.out.AccountStatusHistoryRepositoryPort;
@@ -22,12 +24,14 @@ import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.AccountStatusHistory;
 import com.bup.account.domain.model.Product;
 import com.bup.account.domain.model.ProductType;
+import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.infrastructure.client.UserClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -36,7 +40,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AccountService implements CreateAccountUseCase, ChangeAccountStatusUseCase,
-        GetAccountByUserUseCase {
+        GetAccountByUserUseCase, GetAccountSummaryUseCase {
 
     private static final String INITIAL_PRODUCT_ALIAS = "Cuenta bancaria";
 
@@ -59,6 +63,20 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
     private final ProductRepositoryPort productRepositoryPort;
 
     private final ProductDtoMapper productDtoMapper;
+
+    @Override
+    @Transactional(readOnly = true)
+    public AccountSummaryResponse getSummary() {
+        UUID userId = currentUserPort.getCurrentUserId();
+        Account account = accountRepositoryPort.findByUserId(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found for user: " + userId));
+        List<Product> products = productRepositoryPort.findByUserId(userId);
+        BigDecimal totalBalance = products.stream().map(Product::getBalance)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long activeCount = products.stream().filter(product -> product.getStatus() == ProductStatus.ACTIVE).count();
+        return new AccountSummaryResponse(account.getId(), account.getStatus(), "PEN", totalBalance,
+                products.size(), activeCount);
+    }
 
     @Override
     @Transactional(readOnly = true)

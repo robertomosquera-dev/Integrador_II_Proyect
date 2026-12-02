@@ -17,6 +17,7 @@ import com.bup.account.support.data.ProductTestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -51,6 +52,75 @@ class ProductControllerWebTest {
     @MockitoBean ValidProductUseCase valid;
     @MockitoBean GenerateProductQrUseCase qr;
     @MockitoBean ChangeProductStatusUseCase changeStatus;
+    @MockitoBean com.bup.account.application.port.in.GetProductHistoryUseCase history;
+    @MockitoBean com.bup.account.application.port.in.GetProductMovementDetailUseCase movementDetail;
+
+    @Test
+    void detalle_de_movimiento_enlaza_producto_y_operacion_en_la_ruta() throws Exception {
+        UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000501");
+        when(movementDetail.getProductMovementDetail(PRODUCT_ID, operationId))
+                .thenReturn(new com.bup.account.application.dto.ProductMovementDetailResponse(
+                        UUID.fromString("00000000-0000-0000-0000-000000000401"), operationId, PRODUCT_ID,
+                        "SANDBOX_CREDIT", com.bup.account.domain.model.MovementDirection.CREDIT,
+                        BigDecimal.TEN, "PEN", BigDecimal.TEN, null, null,
+                        java.time.LocalDateTime.of(2026, 1, 1, 10, 0)));
+        mvc.perform(get("/products/{productId}/movements/{operationId}", PRODUCT_ID, operationId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.productId").value(PRODUCT_ID.toString()))
+                .andExpect(jsonPath("$.operationId").value(operationId.toString()))
+                .andExpect(jsonPath("$.operationType").value("SANDBOX_CREDIT"));
+        verify(movementDetail).getProductMovementDetail(PRODUCT_ID, operationId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"history", "detail"})
+    void consultas_de_producto_ajeno_conservan_error_409(String query) throws Exception {
+        var denied = new IllegalStateException("Product does not belong to the current user");
+        UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000501");
+        if ("history".equals(query)) {
+            when(history.getProductHistory(PRODUCT_ID, 0, 20)).thenThrow(denied);
+        } else {
+            when(movementDetail.getProductMovementDetail(PRODUCT_ID, operationId)).thenThrow(denied);
+        }
+        String path = "history".equals(query) ? "/products/" + PRODUCT_ID + "/history"
+                : "/products/" + PRODUCT_ID + "/movements/" + operationId;
+        mvc.perform(get(path)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value(denied.getMessage()));
+    }
+
+    @Test
+    void historial_paginado_aplica_valores_por_defecto() throws Exception {
+        when(history.getProductHistory(PRODUCT_ID, 0, 20))
+                .thenReturn(new com.bup.account.application.dto.PageResponse<>(java.util.List.of(), 0, 20, 0, 0));
+        mvc.perform(get("/products/{id}/history", PRODUCT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0));
+        verify(history).getProductHistory(PRODUCT_ID, 0, 20);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1,20", "0,0", "0,-1", "0,101"})
+    void historial_rechaza_pagina_fuera_de_rango(int page, int size) throws Exception {
+        mvc.perform(get("/products/{id}/history", PRODUCT_ID)
+                        .param("page", Integer.toString(page)).param("size", Integer.toString(size)))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(history);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 100})
+    void historial_acepta_ambos_limites_de_size(int size) throws Exception {
+        when(history.getProductHistory(PRODUCT_ID, 0, size))
+                .thenReturn(new com.bup.account.application.dto.PageResponse<>(java.util.List.of(), 0, size, 0, 0));
+        mvc.perform(get("/products/{id}/history", PRODUCT_ID).param("size", Integer.toString(size)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.size").value(size));
+        verify(history).getProductHistory(PRODUCT_ID, 0, size);
+    }
 
     @Test
     void alta_serializa_producto_sin_exponer_numero_de_tarjeta() throws Exception {

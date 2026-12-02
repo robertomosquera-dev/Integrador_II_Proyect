@@ -44,6 +44,17 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AccountServiceTest {
 
+    @Test
+    void resumen_de_usuario_sin_cuenta_conserva_error_de_recurso_inexistente() {
+        when(currentUserPort.getCurrentUserId()).thenReturn(currentUserId);
+        when(accountRepositoryPort.findByUserId(currentUserId)).thenReturn(Optional.empty());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getSummary())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Account not found for user: " + currentUserId);
+        org.mockito.Mockito.verifyNoInteractions(productRepositoryPort);
+    }
+
     @Mock
     private AccountRepositoryPort accountRepositoryPort;
 

@@ -11,11 +11,16 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.Optional;
 
 @Repository
 public interface SpringDataProductMovementRepository extends JpaRepository<ProductMovementEntity, UUID> {
 
     Page<ProductMovementEntity> findByProduct_IdOrderByCreatedAtDesc(UUID productId, Pageable pageable);
+
+    Page<ProductMovementEntity> findByProduct_Id(UUID productId, Pageable pageable);
+
+    Optional<ProductMovementEntity> findByProduct_IdAndOperationId(UUID productId, UUID operationId);
 
     boolean existsByOperationIdAndProduct_IdAndDirection(UUID operationId,
                                                          UUID productId,

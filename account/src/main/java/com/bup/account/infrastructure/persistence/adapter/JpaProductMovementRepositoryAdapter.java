@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -38,6 +39,16 @@ public class JpaProductMovementRepositoryAdapter implements ProductMovementRepos
                 .stream()
                 .map(mapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public Page<ProductMovement> findByProductId(UUID productId, Pageable pageable) {
+        return repository.findByProduct_Id(productId, pageable).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<ProductMovement> findByProductIdAndOperationId(UUID productId, UUID operationId) {
+        return repository.findByProduct_IdAndOperationId(productId, operationId).map(mapper::toDomain);
     }
 
     @Override

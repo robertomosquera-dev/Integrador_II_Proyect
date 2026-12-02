@@ -62,6 +62,10 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
         if (amount == null || amount.signum() <= 0) {
             throw new TransferRejectionException("INVALID_AMOUNT", "Amount must be greater than zero");
         }
+        if (amount.scale() > 4 || (long) amount.precision() - amount.scale() > 15) {
+            throw new TransferRejectionException("INVALID_AMOUNT",
+                    "Amount must have at most 15 integer digits and 4 decimal places");
+        }
         var prior = transferExecutionPort.reserveOrFind(idempotencyKey, currentUserPort.getCurrentUserId(), request);
         if (prior.isPresent()) {
             return TransferResponse.builder().message("Transferencia completada")
@@ -154,6 +158,7 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
     }
 
     /** Compatibility for existing direct service callers; HTTP callers provide a stable key. */
+    @Transactional
     public TransferResponse transfer(TransferRequest request) {
         return transfer(UUID.randomUUID().toString(), request);
     }

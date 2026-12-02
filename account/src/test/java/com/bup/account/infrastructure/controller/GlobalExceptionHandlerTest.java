@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class TransferRejectionContractTest {
+class GlobalExceptionHandlerTest {
     @Test
     void exposesStableMachineReadableCode() {
         var response = new GlobalExceptionHandler().handleTransferRejection(

@@ -1,25 +1,19 @@
-package com.bup.account.infrastructure.controller;
+package com.bup.account.flow;
 
-import com.bup.account.application.port.out.AccountEventPublisherPort;
-import com.bup.account.application.port.out.TransferEventPublisherPort;
+import com.bup.account.config.AccountIntegrationTest;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductRepository;
-import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
+import com.bup.account.support.database.DatabaseCleaner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -28,24 +22,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "ACCOUNT_ADMIN_TOKEN=test-admin-secret")
-@Testcontainers
-class ProductLifecycleIT {
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @MockitoBean AccountEventPublisherPort accountEvents;
-    @MockitoBean TransferEventPublisherPort transferEvents;
-    @MockitoBean KafkaAdmin kafkaAdmin;
+@AccountIntegrationTest
+class ProductLifecycleFlowIT {
 
     @Autowired WebApplicationContext context;
     @Autowired SpringDataProductRepository products;
 
     private MockMvc mvc;
 
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
     @BeforeEach
     void setup() {
+        databaseCleaner.clean();
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .defaultRequest(get("/").header("X-User-Email", "owner@example.test")
                         .header("X-User-Full-Name", "Owner Test"))
@@ -118,7 +108,7 @@ class ProductLifecycleIT {
             var first = executor.submit(() -> { start.await(); return createProduct(user); });
             var second = executor.submit(() -> { start.await(); return createProduct(user); });
             start.countDown();
-            assertThat(new int[]{first.get(), second.get()}).containsExactlyInAnyOrder(201, 409);
+            assertThat(new int[]{first.get(15, java.util.concurrent.TimeUnit.SECONDS), second.get(15, java.util.concurrent.TimeUnit.SECONDS)}).containsExactlyInAnyOrder(201, 409);
         }
         assertThat(products.findByAccount_UserId(user).stream()
                 .filter(p -> p.getStatus().name().equals("ACTIVE"))).hasSize(3);

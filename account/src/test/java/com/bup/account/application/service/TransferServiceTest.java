@@ -2,27 +2,29 @@ package com.bup.account.application.service;
 
 import com.bup.account.application.dto.CreditProductRequest;
 import com.bup.account.application.dto.ProductResponse;
-import com.bup.account.application.mapper.ProductDtoMapper;
+import com.bup.account.application.dto.TransferCompletedEvent;
 import com.bup.account.application.dto.TransferRequest;
 import com.bup.account.application.dto.TransferResponse;
-import com.bup.account.application.dto.TransferCompletedEvent;
-import com.bup.account.application.port.out.ProductMovementRepositoryPort;
+import com.bup.account.application.mapper.ProductDtoMapper;
 import com.bup.account.application.port.out.CurrentUserPort;
-import com.bup.account.application.port.out.TransferEventPublisherPort;
+import com.bup.account.application.port.out.ProductMovementRepositoryPort;
 import com.bup.account.application.port.out.ProductRepositoryPort;
+import com.bup.account.application.port.out.TransferEventPublisherPort;
 import com.bup.account.domain.model.Account;
-import com.bup.account.domain.model.ProductMovement;
 import com.bup.account.domain.model.MovementDirection;
 import com.bup.account.domain.model.Product;
-import com.bup.account.domain.model.ProductType;
+import com.bup.account.domain.model.ProductMovement;
+import com.bup.account.support.data.AccountTestData;
+import com.bup.account.support.data.ProductTestData;
+import com.bup.account.support.data.TransferTestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mapstruct.factory.Mappers;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -66,8 +68,7 @@ class TransferServiceTest {
     private final UUID sourceId = UUID.randomUUID();
     private final UUID destinationId = UUID.randomUUID();
 
-    private final Account account = Account.builder().id(UUID.randomUUID()).userId(UUID.randomUUID())
-            .status(com.bup.account.domain.model.AccountStatus.ACTIVE).build();
+    private final Account account = AccountTestData.activeAccount().build();
 
     @BeforeEach
     void setUp() {
@@ -80,15 +81,8 @@ class TransferServiceTest {
     }
 
     private Product product(UUID id, String cip, BigDecimal balance) {
-        return Product.builder()
-                .id(id)
-                .account(account)
-                .type(ProductType.SAVINGS)
-                .alias("alias")
-                .cip(cip)
-                .balance(balance)
-                .status(com.bup.account.domain.model.ProductStatus.ACTIVE)
-                .build();
+        return ProductTestData.activeProduct().id(id).account(account).alias("alias")
+                .cip(cip).balance(balance).build();
     }
 
     private void bothProductsExist() {
@@ -104,12 +98,7 @@ class TransferServiceTest {
     }
 
     private TransferRequest request(String amount) {
-        return TransferRequest.builder()
-                .productAccountNumber("1111111111111111")
-                .destinationCip("22222222222222222222")
-                .destinationAccountNumber("2222222222222222")
-                .amount(new BigDecimal(amount))
-                .build();
+        return TransferTestData.request(amount);
     }
 
     @Test

@@ -1,27 +1,18 @@
-package com.bup.account.infrastructure.controller;
+package com.bup.account.flow;
 
+import com.bup.account.config.AccountIntegrationTest;
 import com.bup.account.infrastructure.persistence.entity.ProductMovementEntity;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductMovementRepository;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductRepository;
-import com.bup.account.application.port.out.AccountEventPublisherPort;
-import com.bup.account.application.port.out.TransferEventPublisherPort;
+import com.bup.account.support.database.DatabaseCleaner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.Comparator;
 import java.util.List;
@@ -39,29 +30,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>
  * Los movimientos se generan por el camino real (abonos de sandbox), no insertando filas a mano.
  */
-@SpringBootTest(properties = "ACCOUNT_ADMIN_TOKEN=test-admin-secret")
-@Testcontainers
-class AdminTransactionsIT {
-
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void schemaFromEntities(DynamicPropertyRegistry registry) {
-        registry.add("spring.flyway.enabled", () -> "false");
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
-    }
-
-    /** El producer se sustituye por un doble: estos tests no dependen de un broker de Kafka. */
-    @MockitoBean
-    private AccountEventPublisherPort accountEventPublisherPort;
-
-    @MockitoBean
-    private TransferEventPublisherPort transferEventPublisherPort;
-
-    @MockitoBean
-    private KafkaAdmin kafkaAdmin;
+@AccountIntegrationTest
+class AdminTransactionsFlowIT {
 
     @Autowired
     private WebApplicationContext context;
@@ -74,14 +44,17 @@ class AdminTransactionsIT {
 
     private MockMvc mockMvc;
 
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
     @BeforeEach
     void setUp() {
+        databaseCleaner.clean();
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .defaultRequest(get("/").header("X-Admin-Token", "test-admin-secret")
                         .header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
-        movementRepository.deleteAllInBatch();
     }
 
     /** Genera n movimientos de importes 100, 200, ... n*100 mediante abonos de sandbox. */

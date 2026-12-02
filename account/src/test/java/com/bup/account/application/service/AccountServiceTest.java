@@ -1,35 +1,35 @@
 package com.bup.account.application.service;
 
 import com.bup.account.application.dto.AccountResponse;
+import com.bup.account.application.dto.AccountStatusChangedEvent;
 import com.bup.account.application.dto.CreateProductRequest;
 import com.bup.account.application.dto.ProductResponse;
+import com.bup.account.application.dto.StatusChangeResponse;
+import com.bup.account.application.dto.UpdateAccountStatusRequest;
 import com.bup.account.application.mapper.AccountDtoMapper;
 import com.bup.account.application.mapper.ProductDtoMapper;
 import com.bup.account.application.port.in.CreateProductUseCase;
-import com.bup.account.application.dto.StatusChangeResponse;
-import com.bup.account.application.dto.UpdateAccountStatusRequest;
-import com.bup.account.application.dto.UserResponse;
-import com.bup.account.application.port.out.AccountRepositoryPort;
-import com.bup.account.application.dto.AccountStatusChangedEvent;
 import com.bup.account.application.port.out.AccountEventPublisherPort;
+import com.bup.account.application.port.out.AccountRepositoryPort;
 import com.bup.account.application.port.out.AccountStatusHistoryRepositoryPort;
-import com.bup.account.domain.model.AccountStatusHistory;
 import com.bup.account.application.port.out.CurrentUserPort;
 import com.bup.account.application.port.out.ProductRepositoryPort;
 import com.bup.account.domain.model.Account;
 import com.bup.account.domain.model.AccountStatus;
+import com.bup.account.domain.model.AccountStatusHistory;
 import com.bup.account.domain.model.Product;
 import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.domain.model.ProductType;
 import com.bup.account.infrastructure.client.UserClient;
+import com.bup.account.support.data.AccountTestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mapstruct.factory.Mappers;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -205,7 +205,7 @@ class AccountServiceTest {
         when(currentUserPort.getCurrentUserId()).thenReturn(currentUserId);
         when(currentUserPort.getCurrentUserEmail()).thenReturn(EMAIL);
         when(accountRepositoryPort.findById(accountId)).thenReturn(java.util.Optional.of(
-                Account.builder().id(accountId).userId(currentUserId).status(status).build()));
+                AccountTestData.activeAccount().id(accountId).userId(currentUserId).status(status).build()));
         return accountId;
     }
 
@@ -390,8 +390,7 @@ class AccountServiceTest {
         UUID ownerId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
-        Account account = Account.builder().id(accountId).userId(ownerId)
-                .status(AccountStatus.ACTIVE).build();
+        Account account = AccountTestData.activeAccount().id(accountId).userId(ownerId).build();
         Product product = Product.builder().id(productId).account(account)
                 .status(ProductStatus.INACTIVE).balance(new BigDecimal("0.01")).build();
         when(currentUserPort.getCurrentUserId()).thenReturn(currentUserId);
@@ -414,8 +413,7 @@ class AccountServiceTest {
         UUID ownerId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
-        Account account = Account.builder().id(accountId).userId(ownerId)
-                .status(AccountStatus.ACTIVE).build();
+        Account account = AccountTestData.activeAccount().id(accountId).userId(ownerId).build();
         Product product = Product.builder().id(productId).account(account)
                 .status(ProductStatus.ACTIVE).balance(BigDecimal.ZERO).build();
         when(currentUserPort.getCurrentUserId()).thenReturn(currentUserId);

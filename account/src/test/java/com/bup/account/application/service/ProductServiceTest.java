@@ -1,32 +1,34 @@
 package com.bup.account.application.service;
 
 import com.bup.account.application.dto.CreateProductRequest;
-import com.bup.account.application.dto.ProductResponse;
 import com.bup.account.application.dto.DestinationProductResponse;
-import com.bup.account.application.dto.UpdateProductAliasRequest;
 import com.bup.account.application.dto.ProductMovementResponse;
+import com.bup.account.application.dto.ProductResponse;
+import com.bup.account.application.dto.UpdateProductAliasRequest;
 import com.bup.account.application.dto.UpdateProductStatusRequest;
-import com.bup.account.application.mapper.ProductMovementDtoMapper;
 import com.bup.account.application.mapper.ProductDtoMapper;
-import com.bup.account.application.port.out.ProductMovementRepositoryPort;
-import com.bup.account.domain.model.ProductMovement;
-import com.bup.account.domain.model.MovementDirection;
+import com.bup.account.application.mapper.ProductMovementDtoMapper;
 import com.bup.account.application.port.out.AccountRepositoryPort;
 import com.bup.account.application.port.out.CurrentUserPort;
+import com.bup.account.application.port.out.ProductMovementRepositoryPort;
 import com.bup.account.application.port.out.ProductRepositoryPort;
 import com.bup.account.domain.model.Account;
 import com.bup.account.domain.model.AccountStatus;
+import com.bup.account.domain.model.MovementDirection;
 import com.bup.account.domain.model.Product;
+import com.bup.account.domain.model.ProductMovement;
 import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.domain.model.ProductType;
+import com.bup.account.support.data.AccountTestData;
+import com.bup.account.support.data.ProductTestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mapstruct.factory.Mappers;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -65,11 +67,7 @@ class ProductServiceTest {
 
     private final UUID currentUserId = UUID.randomUUID();
 
-    private final Account currentAccount = Account.builder()
-            .id(UUID.randomUUID())
-            .userId(currentUserId)
-            .status(AccountStatus.ACTIVE)
-            .build();
+    private final Account currentAccount = AccountTestData.activeAccount().userId(currentUserId).build();
 
     @BeforeEach
     void setUp() {
@@ -84,7 +82,7 @@ class ProductServiceTest {
     }
 
     private CreateProductRequest request(ProductType type) {
-        return CreateProductRequest.builder().type(type).alias("Mis ahorros").build();
+        return ProductTestData.createRequest(type, "Mis ahorros");
     }
 
     @Test

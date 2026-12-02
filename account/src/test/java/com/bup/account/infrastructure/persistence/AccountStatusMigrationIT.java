@@ -1,47 +1,38 @@
-package com.bup.account.infrastructure.controller;
+package com.bup.account.infrastructure.persistence;
 
-import com.bup.account.application.port.out.AccountEventPublisherPort;
-import com.bup.account.application.port.out.TransferEventPublisherPort;
+import com.bup.account.config.AccountIntegrationTest;
+import com.bup.account.infrastructure.persistence.repository.SpringDataProductRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.transaction.annotation.Transactional;
-import com.bup.account.infrastructure.persistence.repository.SpringDataProductRepository;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.util.UUID;
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
-@Testcontainers
+@AccountIntegrationTest
+@Transactional
 class AccountStatusMigrationIT {
-
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @MockitoBean
-    private AccountEventPublisherPort accountEventPublisherPort;
-
-    @MockitoBean
-    private TransferEventPublisherPort transferEventPublisherPort;
-
-    @MockitoBean
-    private KafkaAdmin kafkaAdmin;
 
     @Autowired
     private JdbcTemplate jdbc;
 
     @Autowired
     private SpringDataProductRepository products;
+
+    /** Characterizes an existing production mismatch; validate does not check nullability. */
+    @Test
+    void owner_name_migration_is_nullable_although_jpa_declares_it_required() throws Exception {
+        assertThat(jdbc.queryForObject("""
+                SELECT is_nullable FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'accounts' AND column_name = 'owner_full_name'
+                """, String.class)).isEqualTo("YES");
+        var column = com.bup.account.infrastructure.persistence.entity.AccountEntity.class
+                .getDeclaredField("ownerFullName").getAnnotation(jakarta.persistence.Column.class);
+        assertThat(column.nullable()).isFalse();
+    }
 
     @Test
     void flyway_admite_suspended_en_cuenta_y_en_ambas_columnas_del_historial() {
@@ -67,7 +58,6 @@ class AccountStatusMigrationIT {
     }
 
     @Test
-    @Transactional
     void una_cuenta_suspendida_no_admite_abonos_ni_debitos() {
         UUID accountId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();

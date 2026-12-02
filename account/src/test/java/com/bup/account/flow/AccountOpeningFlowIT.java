@@ -1,40 +1,28 @@
-package com.bup.account.infrastructure.controller;
+package com.bup.account.flow;
 
+import com.bup.account.config.AccountIntegrationTest;
 import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.infrastructure.persistence.entity.AccountEntity;
 import com.bup.account.infrastructure.persistence.entity.ProductEntity;
 import com.bup.account.infrastructure.persistence.repository.SpringDataAccountRepository;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductRepository;
-import com.bup.account.application.dto.UserResponse;
-import com.bup.account.infrastructure.client.UserClient;
-import com.bup.account.application.port.out.AccountEventPublisherPort;
-import com.bup.account.application.port.out.TransferEventPublisherPort;
+import com.bup.account.support.database.DatabaseCleaner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -50,35 +38,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * El usuario llega por la cabecera {@code X-User-Id}, que es lo que hoy simula el token; ningun
  * DTO ni ninguna URL lo lleva.
  * <p>
- * No hay migraciones todavia, asi que aqui se desactiva Flyway y se deja que Hibernate cree el
- * esquema a partir de las entidades.
+ * El esquema real se prepara mediante Flyway y se valida con Hibernate.
  */
-@SpringBootTest(properties = "ACCOUNT_ADMIN_TOKEN=test-admin-secret")
-@Testcontainers
-class AccountControllerIT {
-
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void schemaFromEntities(DynamicPropertyRegistry registry) {
-        registry.add("spring.flyway.enabled", () -> "false");
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
-    }
-
-    /** El producer se sustituye por un doble: estos tests no dependen de un broker de Kafka. */
-    @MockitoBean
-    private AccountEventPublisherPort accountEventPublisherPort;
-
-    @MockitoBean
-    private TransferEventPublisherPort transferEventPublisherPort;
-
-    @MockitoBean
-    private KafkaAdmin kafkaAdmin;
-
-    @MockitoBean
-    private UserClient userClient;
+@AccountIntegrationTest
+class AccountOpeningFlowIT {
 
     @Autowired
     private WebApplicationContext context;
@@ -93,8 +56,15 @@ class AccountControllerIT {
 
     private final UUID user = UUID.randomUUID();
 
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @BeforeEach
     void setUp() {
+        databaseCleaner.clean();
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .defaultRequest(get("/").header("X-Admin-Token", "test-admin-secret")
                         .header("X-User-Email", "titular@bup.test")
@@ -138,6 +108,12 @@ class AccountControllerIT {
         assertThat(product.getStatus()).isEqualTo(ProductStatus.ACTIVE);
         assertThat(product.getCip()).hasSize(20).containsOnlyDigits();
         assertThat(product.getCardNumber()).hasSize(16).containsOnlyDigits();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM account_status_history WHERE account_id = ?",
+                Long.class, account.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM account_event_outbox
+                WHERE correlation_id = ? AND event_type = 'ACCOUNT_STATUS_CHANGED' AND published_at IS NULL
+                """, Long.class, account.getId())).isEqualTo(1);
     }
 
     @Test

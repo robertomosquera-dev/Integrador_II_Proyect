@@ -1,39 +1,28 @@
-package com.bup.account.infrastructure.controller;
+package com.bup.account.flow;
 
+import com.bup.account.config.AccountIntegrationTest;
 import com.bup.account.domain.model.MovementDirection;
 import com.bup.account.infrastructure.persistence.entity.ProductMovementEntity;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductMovementRepository;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductRepository;
-import com.bup.account.application.dto.UserResponse;
-import com.bup.account.infrastructure.client.UserClient;
-import com.bup.account.application.port.out.AccountEventPublisherPort;
-import com.bup.account.application.port.out.TransferEventPublisherPort;
+import com.bup.account.support.data.TransferTestData;
+import com.bup.account.support.database.DatabaseCleaner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -43,32 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Transferencia de punta a punta contra PostgreSQL real: HTTP -> caso de uso -> UPDATE atomico
  * -> movimientos persistidos.
  */
-@SpringBootTest(properties = "ACCOUNT_ADMIN_TOKEN=test-admin-secret")
-@Testcontainers
-class TransferControllerIT {
-
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void schemaFromEntities(DynamicPropertyRegistry registry) {
-        registry.add("spring.flyway.enabled", () -> "false");
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
-    }
-
-    /** El producer se sustituye por un doble: estos tests no dependen de un broker de Kafka. */
-    @MockitoBean
-    private AccountEventPublisherPort accountEventPublisherPort;
-
-    @MockitoBean
-    private TransferEventPublisherPort transferEventPublisherPort;
-
-    @MockitoBean
-    private KafkaAdmin kafkaAdmin;
-
-    @MockitoBean
-    private UserClient userClient;
+@AccountIntegrationTest
+class TransferFlowIT {
 
     @Autowired
     private WebApplicationContext context;
@@ -79,21 +44,28 @@ class TransferControllerIT {
     @Autowired
     private SpringDataProductMovementRepository movementRepository;
 
+    @Autowired
+    private ObjectMapper json;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
     private MockMvc mockMvc;
 
-    private final UUID userA = UUID.randomUUID();
-    private final UUID userB = UUID.randomUUID();
+    private final UUID userA = com.bup.account.support.data.AccountTestData.USER_ID;
+    private final UUID userB = UUID.fromString("00000000-0000-0000-0000-000000000002");
+
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
 
     @BeforeEach
     void setUp() {
+        databaseCleaner.clean();
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .defaultRequest(post("/").header("X-Admin-Token", "test-admin-secret")
                         .header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
-        // El contenedor se comparte entre tests: sin esto, los movimientos de una prueba
-        // anterior contaminarian las aserciones de "no se registro ningun movimiento".
-        movementRepository.deleteAllInBatch();
     }
 
     private void createAccount(UUID user) throws Exception {
@@ -108,35 +80,38 @@ class TransferControllerIT {
                                 """.formatted(type, alias)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        return UUID.fromString(body.split("\"id\":\"")[1].split("\"")[0]);
+        return UUID.fromString(json.readTree(body).get("id").asText());
     }
 
     /** Deja saldo usando el abono de sandbox del administrador, que es el camino real. */
     private void fund(UUID productId, String amount) throws Exception {
         mockMvc.perform(post("/admin/products/{id}/credit", productId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                { "amount": %s }
-                                """.formatted(amount)))
+                        .content(json.writeValueAsString(TransferTestData.creditRequest(amount))))
                 .andExpect(status().isOk());
-        // El abono deja su propio movimiento; se descarta para que las aserciones de la
-        // transferencia cuenten solo lo que ella escribe.
-        movementRepository.deleteAllInBatch();
     }
 
     private String transferBody(UUID source, UUID destination, String amount) {
         var sourceProduct = productRepository.findById(source).orElseThrow();
         var destinationProduct = productRepository.findById(destination);
-        return """
-                { "productAccountNumber": "%s", "destinationCip": "%s",
-                  "destinationAccountNumber": "%s", "amount": %s }
-                """.formatted(sourceProduct.getCardNumber(),
+        return json.writeValueAsString(TransferTestData.request(sourceProduct.getCardNumber(),
                 destinationProduct.map(p -> p.getCip()).orElse("99999999999999999999"),
-                destinationProduct.map(p -> p.getCardNumber()).orElse("9999999999999999"), amount);
+                destinationProduct.map(p -> p.getCardNumber()).orElse("9999999999999999"), amount));
     }
 
     private UUID firstProductOf(UUID user) {
         return productRepository.findByAccount_UserId(user).getFirst().getId();
+    }
+
+    private List<ProductMovementEntity> movementsForResponse(String response) {
+        UUID operationId = UUID.fromString(json.readTree(response).get("operationId").asText());
+        return movementRepository.findAll().stream()
+                .filter(m -> operationId.equals(m.getOperationId())).toList();
+    }
+
+    private List<ProductMovementEntity> transferMovements() {
+        return movementRepository.findAll().stream()
+                .filter(m -> "TRANSFER".equals(m.getOperationType())).toList();
     }
 
     @Test
@@ -172,17 +147,26 @@ class TransferControllerIT {
                         .content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(second).isEqualTo(first);
+        UUID operationId = UUID.fromString(json.readTree(first).get("operationId").asText());
+        assertThat(jdbc.queryForObject("SELECT operation_id FROM transfer_execution WHERE idempotency_key = ?",
+                UUID.class, key)).isEqualTo(operationId);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM account_event_outbox
+                WHERE correlation_id = ? AND event_type = 'TRANSFER_COMPLETED'
+                """, Long.class, operationId)).isEqualTo(1);
         assertThat(productRepository.findById(source).orElseThrow().getBalance())
                 .isEqualByComparingTo("70.0000");
         assertThat(productRepository.findById(destination).orElseThrow().getBalance())
                 .isEqualByComparingTo("30.0000");
-        assertThat(movementRepository.findAll()).hasSize(2);
+        assertThat(movementsForResponse(first)).hasSize(2);
+        assertThat(movementRepository.count()).isEqualTo(3);
 
         mockMvc.perform(post("/transfers").header("X-User-Id", userA)
                         .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "31.00")))
                 .andExpect(status().isConflict());
-        assertThat(movementRepository.findAll()).hasSize(2);
+        assertThat(movementsForResponse(first)).hasSize(2);
+        assertThat(movementRepository.count()).isEqualTo(3);
     }
 
     @Test
@@ -290,7 +274,9 @@ class TransferControllerIT {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        List<ProductMovementEntity> movements = movementRepository.findAll();
+        UUID operationId = UUID.fromString(json.readTree(response).get("operationId").asText());
+        List<ProductMovementEntity> movements = movementRepository.findAll().stream()
+                .filter(m -> operationId.equals(m.getOperationId())).toList();
         assertThat(movements).hasSize(2);
         assertThat(response).contains("\"operationId\":\"" + movements.getFirst().getOperationId() + "\"");
         assertThat(movements).extracting(ProductMovementEntity::getOperationId).hasSize(2)
@@ -309,9 +295,10 @@ class TransferControllerIT {
         assertThat(credit.getProduct().getId()).isEqualTo(destination);
         assertThat(credit.getBalanceAfter()).isEqualByComparingTo(new BigDecimal("40.00"));
 
-        // El libro de movimientos cuadra con el saldo materializado de cada producto.
+        // Se conserva el abono de 100: el libro completo cuadra con el saldo de 60.
+        assertThat(movementRepository.count()).isEqualTo(3);
         assertThat(movementRepository.sumSignedAmountByProductId(source))
-                .isEqualByComparingTo(new BigDecimal("-40.00"));
+                .isEqualByComparingTo(new BigDecimal("60.00"));
         assertThat(movementRepository.sumSignedAmountByProductId(destination))
                 .isEqualByComparingTo(new BigDecimal("40.00"));
     }
@@ -336,7 +323,8 @@ class TransferControllerIT {
                 .isEqualByComparingTo(new BigDecimal("10.0000"));
         assertThat(productRepository.findById(destination).orElseThrow().getBalance())
                 .isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(movementRepository.findAll()).isEmpty();
+        assertThat(transferMovements()).isEmpty();
+        assertThat(movementRepository.count()).isEqualTo(1); // Solo el abono de financiación.
     }
 
     @Test
@@ -354,7 +342,8 @@ class TransferControllerIT {
 
         assertThat(productRepository.findById(source).orElseThrow().getBalance())
                 .isEqualByComparingTo(new BigDecimal("100.0000"));
-        assertThat(movementRepository.findAll()).isEmpty();
+        assertThat(transferMovements()).isEmpty();
+        assertThat(movementRepository.count()).isEqualTo(1); // Solo el abono de financiación.
     }
 
     @Test
@@ -376,7 +365,8 @@ class TransferControllerIT {
                 .isEqualByComparingTo("100.00");
         assertThat(productRepository.findById(destination).orElseThrow().getBalance())
                 .isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(movementRepository.findAll()).isEmpty();
+        assertThat(transferMovements()).isEmpty();
+        assertThat(movementRepository.count()).isEqualTo(1); // Solo el abono de financiación.
     }
 
     @Test
@@ -400,7 +390,8 @@ class TransferControllerIT {
                 .isEqualByComparingTo("100.00");
         assertThat(productRepository.findById(destination).orElseThrow().getBalance())
                 .isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(movementRepository.findAll()).isEmpty();
+        assertThat(transferMovements()).isEmpty();
+        assertThat(movementRepository.count()).isEqualTo(1); // Solo el abono de financiación.
     }
 
     @Test
@@ -416,6 +407,6 @@ class TransferControllerIT {
                         .content(transferBody(source, destination, "-5.00")))
                 .andExpect(status().isBadRequest());
 
-        assertThat(movementRepository.findAll()).isEmpty();
+        assertThat(transferMovements()).isEmpty();
     }
 }

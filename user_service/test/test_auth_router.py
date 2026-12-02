@@ -231,13 +231,13 @@ def test_face_login_rejects_unknown_mac_through_http(
     assert fake_redis.values == {}
 
 
-@pytest.mark.usefixtures("accepted_liveness")
 def test_face_login_rejects_different_person_through_http(
     auth_client: TestClient,
     user_service: UserService,
     registration_request: UserRequest,
     registration_photo: bytes,
     different_person_photo: bytes,
+    authorized_liveness_video: bytes,
     activation_code,
 ):
     registration = auth_client.post(
@@ -245,7 +245,7 @@ def test_face_login_rejects_different_person_through_http(
         data={"request": registration_request.model_dump_json()},
         files={
             "face": ("face.jpg", registration_photo, "image/jpeg"),
-            "face_video": ("video.mp4", b"video-pendiente", "video/mp4"),
+            "face_video": ("video.mp4", authorized_liveness_video, "video/mp4"),
         },
     )
     assert registration.status_code == 201, registration.text
@@ -256,7 +256,7 @@ def test_face_login_rejects_different_person_through_http(
         data={"mac_id": registration_request.mac_address},
         files={
             "face": ("face_2.png", different_person_photo, "image/png"),
-            "face_video": ("video.mp4", b"video-pendiente", "video/mp4"),
+            "face_video": ("video.mp4", authorized_liveness_video, "video/mp4"),
         },
     )
 

@@ -33,7 +33,7 @@ class AccountUserSystem {
     private static final Path USER = ROOT.resolve("user_service");
     private static final String ISSUER = TestAuth.ISSUER;
     private static final String AUDIENCE = TestAuth.AUDIENCE;
-    private static final String ADMIN_EMAIL = "account-e2e-admin@example.test";
+    private static final String ADMIN_EMAIL = "account-e2e-admin@example.com";
     private static final String ADMIN_PASSWORD = "E2eAdminPassword123!";
     private static final String USER_PASSWORD = "E2eUserPassword123!";
     private static final Pattern CARD = Pattern.compile("\\d{16}");
@@ -53,6 +53,8 @@ class AccountUserSystem {
         Process account = null;
         Process user = null;
         Process gateway = null;
+        RequestHeaderCaptureProxy directCaptureProxy = null;
+        RequestHeaderCaptureProxy gatewayCaptureProxy = null;
         try {
             accountDb.start();
             userDb.start();
@@ -85,10 +87,12 @@ class AccountUserSystem {
 
             String userUrl = "http://127.0.0.1:" + userPort;
             String accountUrl = "http://127.0.0.1:" + accountPort;
+            directCaptureProxy = new RequestHeaderCaptureProxy(userPort);
+            gatewayCaptureProxy = new RequestHeaderCaptureProxy(userPort);
             int gatewayPort = freePort();
             Map<String, String> gatewayEnv = new HashMap<>();
             gatewayEnv.put("GATEWAY_PORT", Integer.toString(gatewayPort));
-            gatewayEnv.put("USER_SERVICE_URL", userUrl);
+            gatewayEnv.put("USER_SERVICE_URL", gatewayCaptureProxy.baseUrl());
             gatewayEnv.put("ACCOUNT_SERVICE_URL", accountUrl);
             gatewayEnv.put("GATEWAY_SECURITY_PUBLIC_KEY", "file:" + publicKey);
             gatewayEnv.put("GATEWAY_SECURITY_ISSUER", ISSUER);
@@ -97,13 +101,42 @@ class AccountUserSystem {
             String gatewayUrl = "http://127.0.0.1:" + gatewayPort;
             awaitHttp(gatewayUrl + "/swagger-ui/index.html", gateway);
 
-            HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build();
+            HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                    .connectTimeout(java.time.Duration.ofSeconds(5)).build();
+            HttpClient gatewayHttp = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build();
             String userApi = gatewayUrl + "/api/user";
             String accountApi = gatewayUrl + "/api/account";
-            assertGatewayOpenApi(http, gatewayUrl);
 
-            UserData first = register(http, userApi, face, liveVideo, 1);
+            // The transparent relay records only framing headers; the HTTP request reaches real Uvicorn unchanged.
+            UserData directRegistration;
+            try {
+                directRegistration = register(http, directCaptureProxy.baseUrl(), face, liveVideo, 9);
+            } catch (org.opentest4j.AssertionFailedError failure) {
+                throw new org.opentest4j.AssertionFailedError(failure.getMessage()
+                        + "; sanitized direct-to-Uvicorn framing=" + directCaptureProxy.awaitRegistrationHeaders());
+            }
+            assertEquals("READY", directRegistration.registered().get("accountProvisioningStatus"));
+
+            UserData first;
+            try {
+                first = register(gatewayHttp, userApi, face, liveVideo, 1);
+            } catch (org.opentest4j.AssertionFailedError failure) {
+                throw new org.opentest4j.AssertionFailedError(failure.getMessage()
+                        + "; sanitized Gateway-to-Uvicorn framing=" + gatewayCaptureProxy.awaitRegistrationHeaders());
+            }
             assertEquals("READY", first.registered().get("accountProvisioningStatus"));
+            Map<String, String> multipartTransport = gatewayCaptureProxy.awaitRegistrationHeaders();
+            assertTrue(multipartTransport.getOrDefault("content-type", "").startsWith("multipart/form-data;")
+                            && multipartTransport.get("content-type").contains("boundary="),
+                    "Gateway must preserve multipart Content-Type and boundary: " + multipartTransport);
+            assertFalse(multipartTransport.containsKey("content-length")
+                            && multipartTransport.containsKey("transfer-encoding"),
+                    "Gateway must not send conflicting multipart framing headers: " + multipartTransport);
+            System.out.println("Real Uvicorn registration framing: HTTP/1.1, "
+                    + "transfer-encoding=" + multipartTransport.getOrDefault("transfer-encoding", "absent")
+                    + ", HTTP2-Settings=" + multipartTransport.getOrDefault("http2-settings", "absent")
+                    + ", Upgrade=" + multipartTransport.getOrDefault("upgrade", "absent"));
+            assertGatewayOpenApi(gatewayHttp, gatewayUrl);
             activate(http, userApi, first.id(), userEnv);
             Token firstToken = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstToken.provisioning());
@@ -164,12 +197,16 @@ class AccountUserSystem {
             assertSummary(getJson(http, accountApi + "/accounts/me/summary", secondToken.value(), 200), "250.00");
 
             getJson(http, accountApi + "/products/" + productB.get("id"), firstToken.value(), 409);
-            getJson(http, accountApi + "/products/" + productA.get("id") + "/history", null, 401);
-            getJson(http, accountApi + "/admin/transactions", firstToken.value(), 403);
+            send(http, accountApi + "/products/" + productA.get("id") + "/history", "GET", null,
+                    null, null, 401);
+            send(http, accountApi + "/admin/transactions", "GET", firstToken.value(),
+                    null, null, 403);
             assertInitialAccountCounts(accountEnv, first.id());
             assertInitialAccountCounts(accountEnv, second.id());
             assertTransferPersistence(accountEnv, operationId.toString());
         } finally {
+            if (directCaptureProxy != null) directCaptureProxy.close();
+            if (gatewayCaptureProxy != null) gatewayCaptureProxy.close();
             stop(user);
             stop(account);
             stop(gateway);
@@ -251,7 +288,7 @@ class AccountUserSystem {
                         ('users.status.manage', PermissionTarget.ADMIN)]:
                         row = PermissionEntity(id=uuid4(), name=name, target=target)
                         session.add(row); permissions[name] = row
-                    admin = AdminEntity(names='Prueba', surnames='E2E', email='account-e2e-admin@example.test',
+                    admin = AdminEntity(names='Prueba', surnames='E2E', email='account-e2e-admin@example.com',
                         password_hash=hash_password('E2eAdminPassword123!'), status=AdminStatus.ACTIVE)
                     session.add(admin); session.flush()
                     session.add_all([AdminPermissionEntity(admin_id=admin.id, permission_id=permissions[name].id)
@@ -338,14 +375,14 @@ class AccountUserSystem {
     @SuppressWarnings("unchecked")
     private static UserData register(HttpClient http, String base, Path face, Path video, int index) throws Exception {
         String boundary = "----account-e2e-" + UUID.randomUUID();
-        String email = "account-e2e-user-" + index + "@example.test";
+        String email = "account-e2e-user-" + index + "@example.com";
         String document = "700000000" + index;
         String mac = "account-e2e-device-" + index;
         String json = """
                 {"names":"Usuario","surnames":"Prueba %d","email":"%s","password":"%s","phone":"90000000%d","mac_address":"%s","document":"%s"}
                 """.formatted(index, email, USER_PASSWORD, index, mac, document);
         var body = new ByteArrayOutputStream();
-        part(body, boundary, "request", null, "application/json", json.getBytes(StandardCharsets.UTF_8));
+        part(body, boundary, "request", null, null, json.getBytes(StandardCharsets.UTF_8));
         part(body, boundary, "face", "face.jpg", "image/jpeg", Files.readAllBytes(face));
         part(body, boundary, "face_video", "capture.mp4", "video/mp4", Files.readAllBytes(video));
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
@@ -359,7 +396,8 @@ class AccountUserSystem {
                              String type, byte[] contents) throws IOException {
         out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\""
                 + (filename == null ? "" : "; filename=\"" + filename + "\"")
-                + "\r\nContent-Type: " + type + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                + "\r\n" + (type == null ? "" : "Content-Type: " + type + "\r\n") + "\r\n")
+                .getBytes(StandardCharsets.UTF_8));
         out.write(contents); out.write("\r\n".getBytes(StandardCharsets.UTF_8));
     }
 
@@ -400,12 +438,12 @@ class AccountUserSystem {
                 with psycopg.connect(host=os.environ['DB_ACCOUNT_HOST'], port=os.environ['DB_ACCOUNT_PORT'],
                     user=os.environ['DB_ACCOUNT_USERNAME'], password=os.environ['DB_ACCOUNT_PASSWORD'], dbname='account_service') as c:
                     with c.cursor() as q:
-                        q.execute('SELECT id FROM accounts WHERE user_id=%s', ('%s',)); row=q.fetchone()
+                        q.execute('SELECT id FROM accounts WHERE user_id=%%s', ('%s',)); row=q.fetchone()
                         assert row is not None
                         account_id=row[0]
-                        q.execute('SELECT count(*) FROM products WHERE account_id=%s', (account_id,)); products=q.fetchone()[0]
-                        q.execute('SELECT count(*) FROM account_status_history WHERE account_id=%s', (account_id,)); history=q.fetchone()[0]
-                        q.execute("SELECT count(*) FROM account_event_outbox WHERE event_type='ACCOUNT_STATUS_CHANGED' AND correlation_id=%s", (str(account_id),)); events=q.fetchone()[0]
+                        q.execute('SELECT count(*) FROM products WHERE account_id=%%s', (account_id,)); products=q.fetchone()[0]
+                        q.execute('SELECT count(*) FROM account_status_history WHERE account_id=%%s', (account_id,)); history=q.fetchone()[0]
+                        q.execute("SELECT count(*) FROM account_event_outbox WHERE event_type='ACCOUNT_STATUS_CHANGED' AND correlation_id=%%s", (str(account_id),)); events=q.fetchone()[0]
                         print(json.dumps([products,history,events]))
                 """.formatted(userId);
         Map<String, String> accountOnly = new HashMap<>(env);
@@ -417,9 +455,9 @@ class AccountUserSystem {
                 import os, psycopg
                 with psycopg.connect(host=os.environ['DB_ACCOUNT_HOST'], port=os.environ['DB_ACCOUNT_PORT'], user=os.environ['DB_ACCOUNT_USERNAME'], password=os.environ['DB_ACCOUNT_PASSWORD'], dbname='account_service') as c:
                     with c.cursor() as q:
-                        q.execute("SELECT count(*) FROM account_movements WHERE operation_id=%s AND operation_type='TRANSFER'", ('%s',))
+                        q.execute("SELECT count(*) FROM account_movements WHERE operation_id=%%s AND operation_type='TRANSFER'", ('%s',))
                         assert q.fetchone()[0] == 2
-                        q.execute("SELECT count(*) FROM account_event_outbox WHERE correlation_id=%s AND event_type='TRANSFER_COMPLETED'", ('%s',))
+                        q.execute("SELECT count(*) FROM account_event_outbox WHERE correlation_id=%%s AND event_type='TRANSFER_COMPLETED'", ('%s',))
                         assert q.fetchone()[0] == 1
                 """.formatted(operationId, operationId);
         runPython(env, script);
@@ -551,7 +589,22 @@ class AccountUserSystem {
         String message = responseBody.toLowerCase(java.util.Locale.ROOT);
         if (message.contains("invalid http request") || message.contains("invalid request line")) return "upstream_http_parser";
         if (message.contains("prueba de vida") || message.contains("liveness")) return "pad_rejected";
+        if (message.contains("video") && (message.contains("inválido") || message.contains("limite") || message.contains("límite"))) {
+            return "liveness_video_validation";
+        }
         if (message.contains("rostro") || message.contains("face")) return "face_processing";
+        try {
+            Object parsed = Json.parse(responseBody);
+            if (parsed instanceof Map<?, ?> object && object.get("detail") instanceof java.util.List<?> details) {
+                String fields = details.stream().filter(Map.class::isInstance).map(Map.class::cast)
+                        .map(error -> error.get("loc")).filter(java.util.List.class::isInstance)
+                        .map(java.util.List.class::cast).map(loc -> loc.isEmpty() ? "" : String.valueOf(loc.getLast()))
+                        .filter(field -> java.util.Set.of("request", "face", "face_video", "names", "surnames",
+                                "email", "password", "phone", "mac_address", "document", "document_type").contains(field))
+                        .distinct().collect(java.util.stream.Collectors.joining(","));
+                return "request_validation_fields=" + (fields.isBlank() ? "unclassified" : fields);
+            }
+        } catch (RuntimeException ignored) { }
         if (message.contains("multipart") || message.contains("request") || message.contains("field required")) {
             String fields = java.util.stream.Stream.of("request", "face", "face_video")
                     .filter(field -> message.contains("\"" + field + "\"")).collect(java.util.stream.Collectors.joining(","));

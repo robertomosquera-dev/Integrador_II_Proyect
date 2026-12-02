@@ -1,3 +1,67 @@
 spring:
   application:
     name: gateway
+  http:
+    clients:
+      connect-timeout: 3s
+      read-timeout: 90s
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 21MB
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: user-service
+              uri: ${USER_SERVICE_URL:http://localhost:8000}
+              predicates:
+                - Path=/api/user/**
+              filters:
+                - StripPrefix=2
+                - RemoveRequestHeader=X-User-Id
+                - RemoveRequestHeader=X-User-Email
+                - RemoveRequestHeader=X-User-Type
+                - RemoveRequestHeader=X-Principal-Type
+                - RemoveRequestHeader=X-Admin-Id
+                - RemoveRequestHeader=X-Internal-Token
+            - id: account-service
+              uri: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/account/**
+              filters:
+                - StripPrefix=2
+                - RemoveRequestHeader=X-User-Id
+                - RemoveRequestHeader=X-User-Email
+                - RemoveRequestHeader=X-User-Type
+                - RemoveRequestHeader=X-Principal-Type
+                - RemoveRequestHeader=X-Admin-Id
+                - RemoveRequestHeader=X-Internal-Token
+            - id: user-openapi
+              uri: ${USER_SERVICE_URL:http://localhost:8000}
+              predicates:
+                - Path=/openapi/user
+              filters:
+                - SetPath=/openapi.json
+            - id: account-openapi
+              uri: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/openapi/account
+              filters:
+                - SetPath=/v3/api-docs
+
+server:
+  port: ${GATEWAY_PORT:8080}
+  tomcat:
+    connection-timeout: 30s
+
+springdoc:
+  swagger-ui:
+    disable-swagger-default-url: true
+    urls:
+      - name: User Service
+        url: /openapi/user
+      - name: Account
+        url: /openapi/account
+    urls-primary-name: User Service

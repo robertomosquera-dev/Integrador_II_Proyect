@@ -1,7 +1,11 @@
 package com.bup.account.infrastructure.config;
 
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.servers.Server;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
@@ -20,7 +24,11 @@ public class OpenApiConfig implements WebMvcConfigurer {
                         Cuentas, productos, transferencias y auditoria de estados.
 
                         Autenticación mediante Authorization: Bearer con JWT RS256 de User Service. \
-                        Las rutas internas requieren X-Internal-Token."""));
+                        Las rutas internas requieren X-Internal-Token."""))
+                .servers(java.util.List.of(new Server().url("/api/account")))
+                .components(new Components().addSecuritySchemes("BearerAuth", new SecurityScheme()
+                        .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
+                .addSecurityItem(new SecurityRequirement().addList("BearerAuth"));
     }
 
     /**

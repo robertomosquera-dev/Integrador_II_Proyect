@@ -227,9 +227,9 @@ def same_person_photo() -> bytes:
 
 @pytest.fixture(scope="session")
 def third_person_photo() -> bytes:
-    path = Path(__file__).parent / "face_4.jpeg"
+    path = Path(os.getenv("ACCOUNT_E2E_FACE_THIRD_PERSON", Path(__file__).parent / "face_4.jpeg"))
     if not path.is_file():
-        pytest.skip("Añade la tercera foto de prueba en test/face_4.jpeg")
+        pytest.skip("Configura ACCOUNT_E2E_FACE_THIRD_PERSON con una tercera identidad facial de prueba")
     return path.read_bytes()
 
 

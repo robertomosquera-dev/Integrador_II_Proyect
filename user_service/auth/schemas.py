@@ -2,6 +2,7 @@ from typing import Literal
 from datetime import datetime
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from users.schemas import UserResponse
 
 
 class CredentialsRequest(BaseModel):
@@ -64,3 +65,11 @@ class DeviceChangeCodeRequest(BaseModel):
 
 class DeviceChangeConfirmRequest(DeviceChangeCodeRequest):
     code: str = Field(pattern=r'^[0-9]{6}$', repr=False)
+
+
+class UserLoginResponse(LoginResponse):
+    accountProvisioningStatus: Literal['READY', 'PENDING']
+
+
+class RegistrationResponse(UserResponse):
+    accountProvisioningStatus: Literal['READY', 'PENDING']

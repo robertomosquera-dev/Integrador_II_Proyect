@@ -24,3 +24,12 @@ spring:
       ddl-auto: none
 mcc:
   user: ${MCC_USER:http://localhost:3000}
+
+account:
+  sandbox-credit:
+    enabled: false
+  security:
+    public-key: ${ACCOUNT_JWT_PUBLIC_KEY}
+    issuer: ${ACCOUNT_JWT_ISSUER}
+    audience: ${ACCOUNT_JWT_AUDIENCE}
+  internal-token: ${ACCOUNT_INTERNAL_TOKEN:}

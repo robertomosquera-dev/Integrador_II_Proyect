@@ -16,7 +16,12 @@ public class PostgreSqlTestConfiguration {
     @Bean
     @ServiceConnection
     PostgreSQLContainer<?> postgres() {
-        return new PostgreSQLContainer<>("postgres:16-alpine");
+        return newPostgresContainer();
+    }
+
+    /** Shared PostgreSQL image and defaults for service-level and cross-process test runs. */
+    public static PostgreSQLContainer<?> newPostgresContainer() {
+        return new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("account_service");
     }
 
     @Bean

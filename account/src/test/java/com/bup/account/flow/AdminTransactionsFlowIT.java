@@ -50,8 +50,8 @@ class AdminTransactionsFlowIT {
     @BeforeEach
     void setUp() {
         databaseCleaner.clean();
-        mockMvc = MockMvcBuilders.webAppContextSetup(context)
-                .defaultRequest(get("/").header("X-Admin-Token", "test-admin-secret")
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
+                .defaultRequest(get("/").header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(com.bup.account.support.security.TestAuth.ADMIN, true))
                         .header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
@@ -60,7 +60,7 @@ class AdminTransactionsFlowIT {
     /** Genera n movimientos de importes 100, 200, ... n*100 mediante abonos de sandbox. */
     private UUID givenMovements(int count) throws Exception {
         UUID user = UUID.randomUUID();
-        mockMvc.perform(post("/accounts").header("X-User-Id", user)).andExpect(status().isCreated());
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(user))).andExpect(status().isCreated());
         UUID productId = productRepository.findByAccount_UserId(user).getFirst().getId();
 
         for (int i = 1; i <= count; i++) {

@@ -1,0 +1,504 @@
+package com.bup.account.e2e;
+
+import com.bup.account.config.PostgreSqlTestConfiguration;
+import com.bup.account.support.security.TestAuth;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.Base64;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Explicit cross-process runner. Invoke with -Dtest=AccountUserSystem; intentionally outside normal suites. */
+class AccountUserSystem {
+    private static final Path ROOT = Path.of(System.getProperty("user.dir")).getParent();
+    private static final Path USER = ROOT.resolve("user_service");
+    private static final String ISSUER = TestAuth.ISSUER;
+    private static final String AUDIENCE = TestAuth.AUDIENCE;
+    private static final String ADMIN_EMAIL = "account-e2e-admin@example.test";
+    private static final String ADMIN_PASSWORD = "E2eAdminPassword123!";
+    private static final String USER_PASSWORD = "E2eUserPassword123!";
+    private static final Pattern CARD = Pattern.compile("\\d{16}");
+
+    @Test
+    void registration_recovery_and_transfer_over_real_http() throws Exception {
+        Map<String, Path> assets = requiredAssets();
+        Path face = assets.get("ACCOUNT_E2E_FACE");
+        Path secondFace = assets.get("ACCOUNT_E2E_FACE_OTHER");
+        Path thirdFace = assets.get("ACCOUNT_E2E_FACE_THIRD");
+        Path liveVideo = assets.get("ACCOUNT_E2E_LIVE_VIDEO");
+        assertTrue(Files.isRegularFile(secondFace) && Files.isRegularFile(thirdFace));
+
+        String internalToken = UUID.randomUUID().toString();
+        Path temp = Files.createTempDirectory("account-user-e2e-");
+        PostgreSQLContainer<?> accountDb = PostgreSqlTestConfiguration.newPostgresContainer();
+        PostgreSQLContainer<?> userDb = new PostgreSQLContainer<>("postgres:16-alpine")
+                .withDatabaseName("user_service_test").withUsername("postgres").withPassword("user-test-only");
+        GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+        Process account = null;
+        Process user = null;
+        try {
+            accountDb.start();
+            userDb.start();
+            redis.start();
+            Path privateKey = temp.resolve("user-private.pem");
+            Path publicKey = temp.resolve("user-public.pem");
+            writeKeys(privateKey, publicKey);
+
+            Map<String, String> userEnv = userEnvironment(userDb, redis, privateKey, publicKey, internalToken);
+            runPython(userEnv, schemaAndPermissionSeed());
+            Map<String, String> regressionEnv = new HashMap<>(userEnv);
+            regressionEnv.put("DB_NAME", "user_service");
+            runUserRegressions(regressionEnv, temp.resolve("user-regressions.log"));
+            var accountEnv = accountEnvironment(accountDb, internalToken, TestAuth.PUBLIC_KEY);
+
+            int accountPort = freePort();
+            int userPort = freePort();
+            accountEnv.put("ACCOUNT_PORT", Integer.toString(accountPort));
+            accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED", "false");
+            account = startAccount(accountEnv, temp.resolve("account.log"));
+            awaitHttp("http://127.0.0.1:" + accountPort + "/v3/api-docs", account);
+
+            userEnv.put("ACCOUNT_BASE_URL", "http://127.0.0.1:" + accountPort);
+            userEnv.put("ACCOUNT_CONNECT_TIMEOUT_SECONDS", "1");
+            userEnv.put("ACCOUNT_READ_TIMEOUT_SECONDS", "2");
+            userEnv.put("USER_SERVICE_PORT", Integer.toString(userPort));
+            user = startUser(userEnv, userPort, temp.resolve("user.log"));
+            awaitHttp("http://127.0.0.1:" + userPort + "/docs", user);
+
+            HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build();
+            String userUrl = "http://127.0.0.1:" + userPort;
+            String accountUrl = "http://127.0.0.1:" + accountPort;
+
+            UserData first = register(http, userUrl, face, liveVideo, 1);
+            assertEquals("READY", first.registered().get("accountProvisioningStatus"));
+            activate(http, userUrl, first.id(), userEnv);
+            Token firstToken = login(http, userUrl, first, USER_PASSWORD);
+            assertEquals("READY", firstToken.provisioning());
+            Map<String, Object> firstSummary = getJson(http, accountUrl + "/accounts/me/summary", firstToken.value(), 200);
+            assertSummary(firstSummary, "0.0000");
+            var firstProducts = list(http, accountUrl + "/products", firstToken.value(), 200);
+            assertEquals(1, firstProducts.size());
+            assertInitialProduct(firstProducts.getFirst());
+
+            Token firstRepeat = login(http, userUrl, first, USER_PASSWORD);
+            assertEquals("READY", firstRepeat.provisioning());
+            assertInitialAccountCounts(accountEnv, first.id());
+
+            stop(account);
+            account = null;
+            UserData second = register(http, userUrl, secondFace, liveVideo, 2);
+            assertEquals("PENDING", second.registered().get("accountProvisioningStatus"));
+            assertUserPersisted(userEnv, second.id());
+            activate(http, userUrl, second.id(), userEnv);
+
+            account = startAccount(accountEnv, temp.resolve("account-restarted.log"));
+            awaitHttp("http://127.0.0.1:" + accountPort + "/v3/api-docs", account);
+            Token secondToken = login(http, userUrl, second, USER_PASSWORD);
+            assertEquals("READY", secondToken.provisioning());
+            Token secondRepeat = login(http, userUrl, second, USER_PASSWORD);
+            assertEquals("READY", secondRepeat.provisioning());
+            assertInitialAccountCounts(accountEnv, first.id());
+            assertInitialAccountCounts(accountEnv, second.id());
+
+            String adminToken = loginAdmin(http, userUrl);
+            var productA = list(http, accountUrl + "/products", firstToken.value(), 200).getFirst();
+            var productB = list(http, accountUrl + "/products", secondToken.value(), 200).getFirst();
+            assertTrue(CARD.matcher(String.valueOf(productA.get("cardNumber"))).matches(), "Own product response must include source cardNumber");
+            assertTrue(CARD.matcher(String.valueOf(productB.get("cardNumber"))).matches());
+
+            var funded = postJson(http, accountUrl + "/admin/products/" + productA.get("id") + "/credit",
+                    adminToken, "{\"amount\":1000.00}", 200);
+        assertDecimal("1000.00", funded.get("balance"));
+
+            String key = UUID.randomUUID().toString();
+            String request = """
+                    {"productAccountNumber":"%s","destinationCip":"%s","destinationAccountNumber":"%s","amount":250.00}
+                    """.formatted(productA.get("cardNumber"), productB.get("cip"), productB.get("cardNumber"));
+            Map<String, Object> transfer = postTransfer(http, accountUrl, firstToken.value(), key, request, 200);
+            Object operationId = transfer.get("operationId");
+            assertNotNull(operationId);
+
+            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", firstToken.value(), 200), "750.00");
+            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", secondToken.value(), 200), "250.00");
+            assertHistoryAndDetail(http, accountUrl, firstToken.value(), (String) productA.get("id"), operationId.toString(), "DEBIT");
+            assertHistoryAndDetail(http, accountUrl, secondToken.value(), (String) productB.get("id"), operationId.toString(), "CREDIT");
+
+            Map<String, Object> replay = postTransfer(http, accountUrl, firstToken.value(), key, request, 200);
+            assertEquals(operationId, replay.get("operationId"));
+            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", firstToken.value(), 200), "750.00");
+            assertSummary(getJson(http, accountUrl + "/accounts/me/summary", secondToken.value(), 200), "250.00");
+
+            getJson(http, accountUrl + "/products/" + productB.get("id"), firstToken.value(), 409);
+            getJson(http, accountUrl + "/products/" + productA.get("id") + "/history", null, 401);
+            assertInitialAccountCounts(accountEnv, first.id());
+            assertInitialAccountCounts(accountEnv, second.id());
+            assertTransferPersistence(accountEnv, operationId.toString());
+        } finally {
+            stop(user);
+            stop(account);
+            redis.stop();
+            userDb.stop();
+            accountDb.stop();
+            deleteTree(temp);
+        }
+    }
+
+    private static Map<String, Path> requiredAssets() {
+        Map<String, Path> paths = Map.of(
+                "ACCOUNT_E2E_FACE", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE", USER.resolve("test/face.jpg").toString())),
+                "ACCOUNT_E2E_FACE_OTHER", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE_OTHER", USER.resolve("test/face_2.png").toString())),
+                "ACCOUNT_E2E_FACE_THIRD", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE_THIRD", USER.resolve("test/face_3.jpg").toString())),
+                "ACCOUNT_E2E_LIVE_VIDEO", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_LIVE_VIDEO", USER.resolve("test/face-live.mp4").toString())));
+        var missing = paths.entrySet().stream().filter(entry -> !Files.isRegularFile(entry.getValue()) || size(entry.getValue()) == 0)
+                .map(entry -> entry.getValue() + " (env " + entry.getKey() + ")").toList();
+        assertTrue(missing.isEmpty(), "Missing required non-personal biometric fixtures: " + missing);
+        Map<String, Path> absolute = new HashMap<>();
+        paths.forEach((key, path) -> absolute.put(key, path.toAbsolutePath()));
+        return absolute;
+    }
+
+    private static long size(Path path) {
+        try { return Files.size(path); } catch (IOException ignored) { return 0; }
+    }
+
+    private static void writeKeys(Path privateKey, Path publicKey) throws IOException {
+        var pair = TestAuth.KEYS;
+        Files.writeString(privateKey, pem("PRIVATE KEY", pair.getPrivate().getEncoded()));
+        Files.writeString(publicKey, pem("PUBLIC KEY", pair.getPublic().getEncoded()));
+        try {
+            Files.setPosixFilePermissions(privateKey, EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+        } catch (UnsupportedOperationException ignored) { }
+    }
+
+    private static String pem(String name, byte[] bytes) {
+        return "-----BEGIN " + name + "-----\n" + Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(bytes)
+                + "\n-----END " + name + "-----\n";
+    }
+
+    private static Map<String, String> userEnvironment(PostgreSQLContainer<?> db, GenericContainer<?> redis,
+                                                        Path privateKey, Path publicKey, String internalToken) {
+        Map<String, String> env = new HashMap<>();
+        env.put("DB_USER", db.getUsername()); env.put("DB_PASSWORD", db.getPassword());
+        env.put("DB_HOST", db.getHost()); env.put("DB_PORT", Integer.toString(db.getMappedPort(5432)));
+        env.put("DB_NAME", db.getDatabaseName()); env.put("ISSUER", ISSUER); env.put("AUDIENCE", AUDIENCE);
+        env.put("ACCESS_TOKEN_MINUTES", "5"); env.put("USER_JWT_PRIVATE_KEY_PATH", privateKey.toString());
+        env.put("USER_JWT_PUBLIC_KEY_PATH", publicKey.toString()); env.put("ACCOUNT_INTERNAL_TOKEN", internalToken);
+        env.put("REDIS_HOST", redis.getHost()); env.put("REDIS_PORT", Integer.toString(redis.getMappedPort(6379)));
+        env.put("APP_ENV", "development"); env.put("DEVICE_CHANGE_EXPOSE_CODE", "false");
+        return env;
+    }
+
+    private static Map<String, String> accountEnvironment(PostgreSQLContainer<?> db, String internalToken, String publicKey) {
+        Map<String, String> env = new HashMap<>();
+        env.put("SPRING_PROFILES_ACTIVE", "dev"); env.put("DB_ACCOUNT_HOST", db.getHost());
+        env.put("DB_ACCOUNT_PORT", Integer.toString(db.getMappedPort(5432)));
+        env.put("DB_ACCOUNT_USERNAME", db.getUsername()); env.put("DB_ACCOUNT_PASSWORD", db.getPassword());
+        env.put("ACCOUNT_JWT_PUBLIC_KEY", publicKey); env.put("ACCOUNT_JWT_ISSUER", ISSUER);
+        env.put("ACCOUNT_JWT_AUDIENCE", AUDIENCE); env.put("ACCOUNT_INTERNAL_TOKEN", internalToken);
+        env.put("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:1"); env.put("SPRING_KAFKA_ADMIN_AUTO_CREATE", "false");
+        return env;
+    }
+
+    private static String schemaAndPermissionSeed() {
+        return """
+                from main import app
+                from database import Base, engine, SessionLocal
+                from permissions.models import PermissionEntity, PermissionTarget
+                from admins.models import AdminEntity, AdminPermissionEntity, AdminStatus
+                from security.passwords import hash_password
+                from uuid import uuid4
+                Base.metadata.create_all(engine)
+                with SessionLocal.begin() as session:
+                    permissions = {}
+                    for name, target in [
+                        ('users.read', PermissionTarget.USER), ('users.update', PermissionTarget.USER),
+                        ('users.status.update', PermissionTarget.USER), ('admins.read', PermissionTarget.ADMIN),
+                        ('users.status.manage', PermissionTarget.ADMIN)]:
+                        row = PermissionEntity(id=uuid4(), name=name, target=target)
+                        session.add(row); permissions[name] = row
+                    admin = AdminEntity(names='Prueba', surnames='E2E', email='account-e2e-admin@example.test',
+                        password_hash=hash_password('E2eAdminPassword123!'), status=AdminStatus.ACTIVE)
+                    session.add(admin); session.flush()
+                    session.add_all([AdminPermissionEntity(admin_id=admin.id, permission_id=permissions[name].id)
+                        for name in ('admins.read', 'users.status.manage')])
+                """;
+    }
+
+    private static Process startAccount(Map<String, String> env, Path log) throws IOException {
+        String jar = System.getProperty("account.e2e.jar", ROOT.resolve("account/target/account-0.0.1-SNAPSHOT.jar").toString());
+        return startProcess(java.util.List.of("java", "-jar", jar), ROOT, env, log);
+    }
+
+    private static Process startUser(Map<String, String> env, int port, Path log) throws IOException {
+        env.put("USER_SERVICE_PORT", Integer.toString(port));
+        return startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "uvicorn",
+                "main:app", "--host", "127.0.0.1", "--port", Integer.toString(port)), USER, env, log);
+    }
+
+    private static Process startProcess(java.util.List<String> command, Path cwd, Map<String, String> env, Path log) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile());
+        builder.environment().putAll(env);
+        return builder.start();
+    }
+
+    private static void runPython(Map<String, String> env, String script) throws Exception {
+        Process process = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-c", script),
+                USER, env, Files.createTempFile("account-e2e-seed", ".log"));
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS), "User Service schema/permission setup timed out");
+        assertEquals(0, process.exitValue(), "User Service test schema/permission setup failed");
+    }
+
+    private static void runUserRegressions(Map<String, String> env, Path log) throws Exception {
+        var command = java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "pytest", "-q", "-rs",
+                "test/test_account_client.py", "test/test_account_provisioning.py", "test/test_auth_service.py",
+                "test/test_auth_router.py", "test/test_register_user_integration.py", "test/test_login_lockout.py",
+                "test/test_liveness_services.py", "test/test_device_change.py", "test/test_user_activation.py");
+        Process process = startProcess(command, USER, env, log);
+        assertTrue(process.waitFor(240, TimeUnit.SECONDS), "User Service regression suite timed out");
+        assertEquals(0, process.exitValue(), "User Service regression suite failed or skipped a required biometric asset; see " + log);
+    }
+
+    private static int freePort() throws IOException {
+        try (var socket = new java.net.ServerSocket(0)) { return socket.getLocalPort(); }
+    }
+
+    private static void awaitHttp(String url, Process process) throws Exception {
+        HttpClient client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(1)).build();
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+        while (System.nanoTime() < until && process.isAlive()) {
+            try {
+                var response = client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.discarding());
+                if (response.statusCode() < 500) return;
+            } catch (IOException ignored) { }
+            Thread.sleep(250);
+        }
+        fail("Service did not become ready: " + url + "; exit=" + (process.isAlive() ? "running" : process.exitValue()));
+    }
+
+    private static void stop(Process process) throws InterruptedException {
+        if (process == null || !process.isAlive()) return;
+        process.descendants().forEach(ProcessHandle::destroy);
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private record UserData(String id, String document, String email, String mac, Map<String, Object> registered) { }
+    private record Token(String value, String provisioning) { }
+
+    @SuppressWarnings("unchecked")
+    private static UserData register(HttpClient http, String base, Path face, Path video, int index) throws Exception {
+        String boundary = "----account-e2e-" + UUID.randomUUID();
+        String email = "account-e2e-user-" + index + "@example.test";
+        String document = "700000000" + index;
+        String mac = "account-e2e-device-" + index;
+        String json = """
+                {"names":"Usuario","surnames":"Prueba %d","email":"%s","password":"%s","phone":"90000000%d","mac_address":"%s","document":"%s"}
+                """.formatted(index, email, USER_PASSWORD, index, mac, document);
+        var body = new ByteArrayOutputStream();
+        part(body, boundary, "request", null, "application/json", json.getBytes(StandardCharsets.UTF_8));
+        part(body, boundary, "face", "face.jpg", "image/jpeg", Files.readAllBytes(face));
+        part(body, boundary, "face_video", "capture.mp4", "video/mp4", Files.readAllBytes(video));
+        body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        var response = send(http, base + "/auth/register/user", "POST", null, body.toByteArray(),
+                "multipart/form-data; boundary=" + boundary, 201);
+        Map<String, Object> data = json(response.body());
+        return new UserData(String.valueOf(data.get("id")), document, email, mac, data);
+    }
+
+    private static void part(ByteArrayOutputStream out, String boundary, String name, String filename,
+                             String type, byte[] contents) throws IOException {
+        out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\""
+                + (filename == null ? "" : "; filename=\"" + filename + "\"")
+                + "\r\nContent-Type: " + type + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(contents); out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void activate(HttpClient http, String base, String userId, Map<String, String> env) throws Exception {
+        Path output = Files.createTempFile("account-e2e-code", ".log");
+        Process process = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-c", """
+                from sqlalchemy import select
+                from database import SessionLocal
+                from users.models import UserCodeVerificationEntity
+                with SessionLocal() as session:
+                    code = session.scalars(select(UserCodeVerificationEntity.code).where(
+                        UserCodeVerificationEntity.user_id == __import__('uuid').UUID('%s'))).one()
+                    print(code)
+                """.formatted(userId)), USER, env, output);
+        assertTrue(process.waitFor(20, TimeUnit.SECONDS)); assertEquals(0, process.exitValue());
+        String code = Files.readString(output).trim();
+        assertFalse(code.isBlank(), "Activation code must come from the isolated test email/DB seam");
+        send(http, base + "/auth/users/" + userId + "/verify?code=" + code, "PATCH", null, null, null, 204);
+    }
+
+    private static void assertUserPersisted(Map<String, String> env, String userId) throws Exception {
+        String script = """
+                from database import SessionLocal
+                from users.models import UserEntity
+                from uuid import UUID
+                with SessionLocal() as session:
+                    user = session.get(UserEntity, UUID('%s'))
+                    print('confirmed' if user is not None else 'missing')
+                """.formatted(userId);
+        assertEquals("confirmed", runPythonOutput(env, script));
+    }
+
+    private static void assertInitialAccountCounts(Map<String, String> env, String userId) throws Exception {
+        String script = """
+                import json
+                import os
+                import psycopg
+                with psycopg.connect(host=os.environ['DB_ACCOUNT_HOST'], port=os.environ['DB_ACCOUNT_PORT'],
+                    user=os.environ['DB_ACCOUNT_USERNAME'], password=os.environ['DB_ACCOUNT_PASSWORD'], dbname='account_service') as c:
+                    with c.cursor() as q:
+                        q.execute('SELECT id FROM accounts WHERE user_id=%s', ('%s',)); row=q.fetchone()
+                        assert row is not None
+                        account_id=row[0]
+                        q.execute('SELECT count(*) FROM products WHERE account_id=%s', (account_id,)); products=q.fetchone()[0]
+                        q.execute('SELECT count(*) FROM account_status_history WHERE account_id=%s', (account_id,)); history=q.fetchone()[0]
+                        q.execute("SELECT count(*) FROM account_event_outbox WHERE event_type='ACCOUNT_STATUS_CHANGED' AND correlation_id=%s", (str(account_id),)); events=q.fetchone()[0]
+                        print(json.dumps([products,history,events]))
+                """.formatted(userId);
+        Map<String, String> accountOnly = new HashMap<>(env);
+        assertEquals("[1, 1, 1]", runPythonOutput(accountOnly, script));
+    }
+
+    private static void assertTransferPersistence(Map<String, String> env, String operationId) throws Exception {
+        String script = """
+                import os, psycopg
+                with psycopg.connect(host=os.environ['DB_ACCOUNT_HOST'], port=os.environ['DB_ACCOUNT_PORT'], user=os.environ['DB_ACCOUNT_USERNAME'], password=os.environ['DB_ACCOUNT_PASSWORD'], dbname='account_service') as c:
+                    with c.cursor() as q:
+                        q.execute("SELECT count(*) FROM account_movements WHERE operation_id=%s AND operation_type='TRANSFER'", ('%s',))
+                        assert q.fetchone()[0] == 2
+                        q.execute("SELECT count(*) FROM account_event_outbox WHERE correlation_id=%s AND event_type='TRANSFER_COMPLETED'", ('%s',))
+                        assert q.fetchone()[0] == 1
+                """.formatted(operationId, operationId);
+        runPython(env, script);
+    }
+
+    private static String runPythonOutput(Map<String, String> env, String script) throws Exception {
+        Path log = Files.createTempFile("account-e2e-query", ".log");
+        Process process = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-c", script), USER, env, log);
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS));
+        String output = Files.readString(log).trim();
+        assertEquals(0, process.exitValue(), "Isolated test database assertion failed");
+        return output;
+    }
+
+    private static Token login(HttpClient http, String base, UserData user, String password) throws Exception {
+        Map<String, Object> data = postJson(http, base + "/auth/login/credentials/user", null,
+                "{\"document\":\"" + user.document() + "\",\"password\":\"" + password + "\",\"mac_id\":\"" + user.mac() + "\"}", 200);
+        return new Token(String.valueOf(data.get("access_token")), String.valueOf(data.get("accountProvisioningStatus")));
+    }
+
+    private static String loginAdmin(HttpClient http, String base) throws Exception {
+        Map<String, Object> data = postJson(http, base + "/auth/login/credentials/admin", null,
+                "{\"email\":\"" + ADMIN_EMAIL + "\",\"password\":\"" + ADMIN_PASSWORD + "\"}", 200);
+        return String.valueOf(data.get("access_token"));
+    }
+
+    private static Map<String, Object> postTransfer(HttpClient http, String base, String bearer, String key,
+                                                     String request, int status) throws Exception {
+        return json(send(http, base + "/transfers", "POST", bearer, request.getBytes(StandardCharsets.UTF_8),
+                "application/json", status, Map.of("Idempotency-Key", key)).body());
+    }
+
+    private static Map<String, Object> postJson(HttpClient http, String url, String bearer, String request, int status) throws Exception {
+        return json(send(http, url, "POST", bearer, request.getBytes(StandardCharsets.UTF_8), "application/json", status).body());
+    }
+
+    private static Map<String, Object> getJson(HttpClient http, String url, String bearer, int status) throws Exception {
+        return json(send(http, url, "GET", bearer, null, null, status).body());
+    }
+
+    private static java.util.List<Map<String, Object>> list(HttpClient http, String url, String bearer, int status) throws Exception {
+        Object parsed = Json.parse(send(http, url, "GET", bearer, null, null, status).body());
+        assertInstanceOf(java.util.List.class, parsed); return (java.util.List<Map<String, Object>>) parsed;
+    }
+
+    private static void assertHistoryAndDetail(HttpClient http, String base, String bearer, String productId,
+                                               String operationId, String direction) throws Exception {
+        Map<String, Object> page = getJson(http, base + "/products/" + productId + "/history?page=0&size=20", bearer, 200);
+        assertEquals(20, ((Number) page.get("size")).intValue());
+        var content = (java.util.List<Map<String, Object>>) page.get("content");
+        Map<String, Object> movement = content.stream().filter(row -> operationId.equals(row.get("operationId"))).findFirst().orElseThrow();
+        assertEquals(direction, movement.get("direction")); assertDecimal("250.0000", movement.get("amount"));
+        var detail = getJson(http, base + "/products/" + productId + "/movements/" + operationId, bearer, 200);
+        assertEquals(operationId, detail.get("operationId")); assertEquals(direction, detail.get("direction"));
+        assertDecimal("250.0000", detail.get("amount"));
+    }
+
+    private static void assertInitialProduct(Map<String, Object> product) {
+        assertEquals("SAVINGS", product.get("type")); assertEquals("Cuenta bancaria", product.get("alias"));
+        assertEquals("PEN", product.get("currency")); assertDecimal("0.0000", product.get("balance"));
+        assertTrue(CARD.matcher(String.valueOf(product.get("cardNumber"))).matches());
+    }
+
+    private static void assertSummary(Map<String, Object> summary, String balance) {
+        assertEquals("ACTIVE", summary.get("status")); assertEquals("PEN", summary.get("currency"));
+        assertDecimal(balance, summary.get("totalBalance"));
+        assertEquals(1, ((Number) summary.get("productsCount")).intValue());
+    }
+
+    private static void assertDecimal(String expected, Object actual) {
+        assertNotNull(actual);
+        assertEquals(0, new java.math.BigDecimal(expected).compareTo(new java.math.BigDecimal(actual.toString())));
+    }
+
+    private static HttpResponse<String> send(HttpClient client, String url, String method, String bearer,
+                                               byte[] body, String contentType, int expected) throws Exception {
+        return send(client, url, method, bearer, body, contentType, expected, Map.of());
+    }
+
+    private static HttpResponse<String> send(HttpClient client, String url, String method, String bearer,
+                                               byte[] body, String contentType, int expected,
+                                               Map<String, String> headers) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(url)).timeout(java.time.Duration.ofSeconds(20));
+        if (bearer != null) builder.header("Authorization", "Bearer " + bearer);
+        if (contentType != null) builder.header("Content-Type", contentType);
+        headers.forEach(builder::header);
+        if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
+        else builder.method(method, HttpRequest.BodyPublishers.ofByteArray(body));
+        var response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(expected, response.statusCode(), method + " " + url + " failed: " + response.body());
+        return response;
+    }
+
+    private static Map<String, Object> json(String source) { return (Map<String, Object>) Json.parse(source); }
+
+    private static void deleteTree(Path path) throws IOException {
+        if (!Files.exists(path)) return;
+        try (var paths = Files.walk(path)) { paths.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete()); }
+    }
+
+    /** Tiny JSON reader for the known API responses; avoids adding an HTTP/JSON test framework. */
+    private static final class Json {
+        private static final tools.jackson.databind.ObjectMapper MAPPER = new tools.jackson.databind.ObjectMapper();
+        static Object parse(String value) {
+            try { return MAPPER.readValue(value, Object.class); }
+            catch (Exception e) { throw new IllegalStateException("Invalid service JSON response", e); }
+        }
+    }
+}

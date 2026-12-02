@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -8,8 +9,10 @@ PUBLIC_KEY_PATH = PROJECT_DIR / "keys" / "public.pem"
 
 
 def load_private_key() -> str:
-    return PRIVATE_KEY_PATH.read_text(encoding="utf-8")
+    path = Path(os.getenv("USER_JWT_PRIVATE_KEY_PATH", str(PRIVATE_KEY_PATH)))
+    return path.read_text(encoding="utf-8")
 
 
 def load_public_key() -> str:
-    return PUBLIC_KEY_PATH.read_text(encoding="utf-8")
+    path = Path(os.getenv("USER_JWT_PUBLIC_KEY_PATH", str(PUBLIC_KEY_PATH)))
+    return path.read_text(encoding="utf-8")

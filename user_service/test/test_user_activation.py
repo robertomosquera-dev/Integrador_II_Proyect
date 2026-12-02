@@ -81,10 +81,11 @@ def test_verify_activates_inactive_user(
     user_service: UserService,
     registration_request: UserRequest,
     db_session: Session,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
 
-    response = auth_client.patch(f"/auth/users/{user.id}/verify")
+    response = auth_client.patch(f"/auth/users/{user.id}/verify", params={"code": activation_code(user.id)})
 
     assert response.status_code == 204
     assert response.content == b""
@@ -96,10 +97,11 @@ def test_verify_active_user_is_idempotent(
     user_service: UserService,
     registration_request: UserRequest,
     db_session: Session,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
-    first = auth_client.patch(f"/auth/users/{user.id}/verify")
-    second = auth_client.patch(f"/auth/users/{user.id}/verify")
+    first = auth_client.patch(f"/auth/users/{user.id}/verify", params={"code": activation_code(user.id)})
+    second = auth_client.patch(f"/auth/users/{user.id}/verify", params={"code": activation_code(user.id)})
 
     assert first.status_code == 204
     assert second.status_code == 204
@@ -110,9 +112,10 @@ def test_active_user_can_login_after_verification(
     auth_client: TestClient,
     user_service: UserService,
     registration_request: UserRequest,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
-    verification = auth_client.patch(f"/auth/users/{user.id}/verify")
+    verification = auth_client.patch(f"/auth/users/{user.id}/verify", params={"code": activation_code(user.id)})
     assert verification.status_code == 204
 
     login = auth_client.post(
@@ -128,9 +131,10 @@ def test_user_credentials_login_requires_mac_id(
     auth_client: TestClient,
     user_service: UserService,
     registration_request: UserRequest,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
-    user_service.activate_user(user.id)
+    user_service.activate_user(user.id, activation_code(user.id))
 
     response = auth_client.post(
         "/auth/login/credentials/user",
@@ -140,29 +144,32 @@ def test_user_credentials_login_requires_mac_id(
     assert response.status_code == 422
 
 
-def test_user_credentials_login_rejects_wrong_mac_id(
+def test_user_credentials_login_requires_device_change_for_wrong_mac_id(
     auth_client: TestClient,
     fake_redis,
     user_service: UserService,
     registration_request: UserRequest,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
-    user_service.activate_user(user.id)
+    user_service.activate_user(user.id, activation_code(user.id))
 
     response = auth_client.post(
         "/auth/login/credentials/user",
         json={"document": user.document, "password": PASSWORD, "mac_id": "otro-dispositivo"},
     )
 
-    assert response.status_code == 401
+    assert response.status_code == 202
     assert "access_token" not in response.json()
-    assert fake_redis.values == {f"login-attempts:{user.id}": "1"}
+    assert response.json()["status"] == "device_change_required"
+    assert fake_redis.values == {}
 
 
-def test_verify_unknown_user_returns_404(auth_client: TestClient):
-    response = auth_client.patch(f"/auth/users/{uuid7()}/verify")
+def test_verify_unknown_user_rejects_unassociated_code(auth_client: TestClient):
+    response = auth_client.patch(f"/auth/users/{uuid7()}/verify", params={"code": "12345"})
 
-    assert response.status_code == 404
+    assert response.status_code == 409
+    assert "codigo relacionado" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("current_status", [UserStatus.BLOCKED, UserStatus.SUSPENDED])
@@ -172,13 +179,14 @@ def test_verify_rejects_blocked_or_suspended_user(
     registration_request: UserRequest,
     db_session: Session,
     current_status: UserStatus,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
     entity = db_session.get(UserEntity, user.id)
     entity.status = current_status
     db_session.flush()
 
-    response = auth_client.patch(f"/auth/users/{user.id}/verify")
+    response = auth_client.patch(f"/auth/users/{user.id}/verify", params={"code": activation_code(user.id)})
 
     assert response.status_code == 409
     assert db_session.get(UserEntity, user.id).status == current_status
@@ -189,10 +197,11 @@ def test_verify_does_not_require_authentication(
     user_service: UserService,
     registration_request: UserRequest,
     db_session: Session,
+    activation_code,
 ):
     user = create_user(user_service, registration_request)
 
-    response = auth_client.patch(f"/auth/users/{user.id}/verify")
+    response = auth_client.patch(f"/auth/users/{user.id}/verify", params={"code": activation_code(user.id)})
 
     assert response.status_code == 204
     assert db_session.get(UserEntity, user.id).status == UserStatus.ACTIVE

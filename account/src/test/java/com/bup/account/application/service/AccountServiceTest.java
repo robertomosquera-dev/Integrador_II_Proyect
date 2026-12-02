@@ -143,7 +143,7 @@ class AccountServiceTest {
         when(currentUserPort.getCurrentUserEmail()).thenReturn(EMAIL);
         when(currentUserPort.getCurrentUserFullName()).thenReturn("Ana Torres");
         when(accountRepositoryPort.create(any(Account.class))).thenAnswer(call -> call.getArgument(0));
-        when(createProductUseCase.createProduct(any(CreateProductRequest.class)))
+        when(createProductUseCase.createInitialProduct(any(UUID.class)))
                 .thenReturn(ProductResponse.builder()
                         .id(UUID.randomUUID())
                         .type(ProductType.SAVINGS)
@@ -172,13 +172,10 @@ class AccountServiceTest {
     void crea_automaticamente_el_producto_inicial_savings() {
         portsEchoBack();
 
-        service.createAccount();
-
-        verify(createProductUseCase).createProduct(productRequestCaptor.capture());
-        CreateProductRequest initial = productRequestCaptor.getValue();
-
-        assertThat(initial.type()).isEqualTo(ProductType.SAVINGS);
-        assertThat(initial.alias()).isEqualTo("Cuenta bancaria");
+        AccountResponse response = service.createAccount();
+        verify(createProductUseCase).createInitialProduct(currentUserId);
+        assertThat(response.products().getFirst().type()).isEqualTo(ProductType.SAVINGS);
+        assertThat(response.products().getFirst().alias()).isEqualTo("Cuenta bancaria");
     }
 
     @Test

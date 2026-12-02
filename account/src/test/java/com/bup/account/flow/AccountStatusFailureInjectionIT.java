@@ -54,7 +54,7 @@ class AccountStatusFailureInjectionIT {
     @BeforeEach
     void setUp() {
         databaseCleaner.clean();
-        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
                 .defaultRequest(post("/").header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
@@ -74,14 +74,14 @@ class AccountStatusFailureInjectionIT {
                     return history;
                 });
 
-        mockMvc.perform(post("/accounts").header("X-User-Id", user)).andExpect(status().isCreated());
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(user))).andExpect(status().isCreated());
         UUID accountId = accountRepository.findByUserId(user).orElseThrow().getId();
         assertThat(accountRepository.findById(accountId).orElseThrow().getStatus())
                 .isEqualTo(AccountStatus.ACTIVE);
 
         // El manejador global traduce el fallo a 409; lo relevante es que la transaccion ya
         // habia hecho rollback antes de llegar ahi.
-        mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", user)
+        mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "status": "INACTIVE", "reason": "Suspension temporal" }
@@ -107,12 +107,11 @@ class AccountStatusFailureInjectionIT {
                 });
 
         UUID owner = UUID.randomUUID();
-        mockMvc.perform(post("/accounts").header("X-User-Id", owner)).andExpect(status().isCreated());
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(owner))).andExpect(status().isCreated());
         UUID accountId = accountRepository.findByUserId(owner).orElseThrow().getId();
 
         mockMvc.perform(patch("/admin/users/{userId}/accounts/{accountId}/status", owner, accountId)
-                        .header("X-User-Id", UUID.randomUUID())
-                        .header("X-Admin-Token", "test-admin-secret")
+                        .with(com.bup.account.support.security.TestAuth.admin())
                         .header("X-Account-Owner-Email", "titular@bup.test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

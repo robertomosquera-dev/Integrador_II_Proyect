@@ -246,7 +246,8 @@ class AuthService:
             principal_type="user",
             names=f"{user.names} {user.surnames}",
             permissions=permissions,
-            jti=jti
+            jti=jti,
+            email=user.email,
         )
 
     def login_user(self, request: UserLoginRequest, jti: str) -> str | DeviceChangeRequired:
@@ -284,6 +285,7 @@ class AuthService:
             names=f"{entity.names} {entity.surnames}",
             permissions=permissions,
             jti=jti,
+            email=entity.email,
         )
 
     def user_validate(

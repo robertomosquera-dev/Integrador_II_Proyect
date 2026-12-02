@@ -19,7 +19,7 @@ public class AccountStatusChangeEvent implements AccountEventPublisherPort {
 
     @Override
     public void publishStatusChanged(AccountStatusChangedEvent event) {
-        outbox.append(event.eventId(), TOPIC, event.email(), event.eventType(),
+        outbox.append(event.eventId(), TOPIC, event.email() == null || event.email().isBlank() ? event.accountId().toString() : event.email(), event.eventType(),
                 event.eventVersion(), event.accountId(), event.date(), event);
     }
 }

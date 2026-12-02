@@ -5,9 +5,11 @@ import java.time.temporal.ChronoUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 @Component
 @RequiredArgsConstructor
+@ConditionalOnProperty(prefix = "account.outbox", name = "dispatch-enabled", havingValue = "true", matchIfMissing = true)
 public class AccountOutboxScheduler {
     private final JdbcAccountEventOutbox outbox;
     private final AccountOutboxDispatcher dispatcher;

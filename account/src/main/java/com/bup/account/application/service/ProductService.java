@@ -31,6 +31,7 @@ import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.Product;
 import com.bup.account.domain.model.ProductMovement;
 import com.bup.account.domain.model.ProductStatus;
+import com.bup.account.domain.model.ProductType;
 import com.bup.account.infrastructure.utils.CodeGenerator;
 import com.google.zxing.WriterException;
 import lombok.RequiredArgsConstructor;
@@ -76,7 +77,18 @@ public class ProductService implements CreateProductUseCase, GetProductsUseCase,
     @Transactional
     public ProductResponse createProduct(CreateProductRequest request) {
 
-        Account account = currentAccountForUpdate();
+        return createProduct(currentAccountForUpdate(), request);
+    }
+
+    @Override
+    @Transactional
+    public ProductResponse createInitialProduct(UUID userId) {
+        Account account = accountRepositoryPort.findByUserIdForUpdate(userId)
+                .orElseThrow(() -> new IllegalStateException("User has no account: " + userId));
+        return createProduct(account, new CreateProductRequest(ProductType.SAVINGS, "Cuenta bancaria"));
+    }
+
+    private ProductResponse createProduct(Account account, CreateProductRequest request) {
         requireActiveAccount(account);
 
         long active = productRepositoryPort.countActiveByAccountId(account.getId());

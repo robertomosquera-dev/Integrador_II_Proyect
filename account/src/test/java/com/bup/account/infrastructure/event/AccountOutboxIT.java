@@ -35,7 +35,7 @@ class AccountOutboxIT {
     @BeforeEach
     void setup() {
         databaseCleaner.clean();
-        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class)).build();
     }
 
     @Test
@@ -48,7 +48,7 @@ class AccountOutboxIT {
                 """, account, user);
 
         mvc.perform(patch("/accounts/{id}/status", account)
-                        .header("X-User-Id", user).header("X-User-Email", "owner@example.test")
+                        .with(com.bup.account.support.security.TestAuth.namedUser(user, "Owner")).header("X-User-Email", "owner@example.test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"INACTIVE\",\"reason\":\"Pausa\"}"))
                 .andExpect(status().isOk());

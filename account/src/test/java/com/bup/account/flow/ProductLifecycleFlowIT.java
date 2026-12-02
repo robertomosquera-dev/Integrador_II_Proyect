@@ -36,7 +36,7 @@ class ProductLifecycleFlowIT {
     @BeforeEach
     void setup() {
         databaseCleaner.clean();
-        mvc = MockMvcBuilders.webAppContextSetup(context)
+        mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
                 .defaultRequest(get("/").header("X-User-Email", "owner@example.test")
                         .header("X-User-Full-Name", "Owner Test"))
                 .build();
@@ -44,7 +44,7 @@ class ProductLifecycleFlowIT {
 
     private UUID openAccount() throws Exception {
         UUID user = UUID.randomUUID();
-        mvc.perform(post("/accounts").header("X-User-Id", user)).andExpect(status().isCreated());
+        mvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(user))).andExpect(status().isCreated());
         return user;
     }
 
@@ -53,14 +53,14 @@ class ProductLifecycleFlowIT {
     }
 
     private int createProduct(UUID user) throws Exception {
-        return mvc.perform(post("/products").header("X-User-Id", user)
+        return mvc.perform(post("/products").with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"SAVINGS\",\"alias\":\"Extra\"}"))
                 .andReturn().getResponse().getStatus();
     }
 
     private int changeStatus(UUID user, UUID product, String target) throws Exception {
-        return mvc.perform(patch("/products/{id}/status", product).header("X-User-Id", user)
+        return mvc.perform(patch("/products/{id}/status", product).with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"" + target + "\"}"))
                 .andReturn().getResponse().getStatus();
@@ -77,14 +77,14 @@ class ProductLifecycleFlowIT {
         assertThat(changeStatus(user, source, "INACTIVE")).isEqualTo(200);
         assertThat(changeStatus(user, source, "ACTIVE")).isEqualTo(200);
         mvc.perform(post("/admin/products/{id}/credit", source)
-                        .header("X-Admin-Token", "test-admin-secret")
+                        .header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(com.bup.account.support.security.TestAuth.ADMIN, true))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1}"))
                 .andExpect(status().isOk());
         assertThat(changeStatus(user, source, "CLOSED")).isEqualTo(409);
 
         var from = products.findById(source).orElseThrow();
         var to = products.findById(destination).orElseThrow();
-        mvc.perform(post("/transfers").header("X-User-Id", user)
+        mvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(user))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"productAccountNumber\":\"" + from.getCardNumber()
@@ -95,7 +95,7 @@ class ProductLifecycleFlowIT {
 
         assertThat(changeStatus(user, source, "CLOSED")).isEqualTo(200);
         assertThat(changeStatus(user, source, "ACTIVE")).isEqualTo(409);
-        mvc.perform(get("/products/{id}/movements", source).header("X-User-Id", user))
+        mvc.perform(get("/products/{id}/movements", source).with(com.bup.account.support.security.TestAuth.user(user)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
     }
 

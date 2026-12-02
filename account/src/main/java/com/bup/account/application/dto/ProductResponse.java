@@ -15,6 +15,7 @@ public record ProductResponse(
         BigDecimal balance,
         String currency,
         ProductStatus status,
-        String cip
+        String cip,
+        String cardNumber
 ) {
 }

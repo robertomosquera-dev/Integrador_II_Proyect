@@ -54,6 +54,9 @@ class MobileQueriesIT {
 
     @BeforeEach
     void setup() {
+        var security = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        security.setAuthentication(com.bup.account.support.security.TestAuth.authentication(OWNER));
+        org.springframework.security.core.context.SecurityContextHolder.setContext(security);
         var request = new MockHttpServletRequest();
         request.addHeader("X-User-Id", OWNER.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -75,7 +78,7 @@ class MobileQueriesIT {
     }
 
     @AfterEach
-    void clearRequest() { RequestContextHolder.resetRequestAttributes(); }
+    void clearRequest() { RequestContextHolder.resetRequestAttributes(); org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
 
     @Test
     void resumen_incluye_dinero_inactivo_y_cuenta_cerrados_sin_mezclar_otro_usuario() {

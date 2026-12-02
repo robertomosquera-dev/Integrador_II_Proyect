@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 from fastapi.responses import JSONResponse
 from .device_change import DeviceChangeService
 from .schemas import DeviceChangeRequired, DeviceChangeCodeRequest, DeviceChangeConfirmRequest
@@ -29,6 +30,9 @@ from .exceptions import AuthenticationError
 from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest, SessionJWT
 from .service import AuthService
 from biometrics.liveness import MAX_BYTES, validate_size
+
+from .account_client import provision_account
+from .schemas import RegistrationResponse, UserLoginResponse
 
 router = APIRouter(tags=["Autenticación"])
 jwks_router = APIRouter(tags=["Autenticación"])
@@ -100,7 +104,7 @@ def register_admin(
 
 @router.post(
     "/register/user",
-    response_model=UserResponse,
+    response_model=RegistrationResponse,
     status_code=status.HTTP_201_CREATED,
 )
 def register_user(
@@ -108,7 +112,7 @@ def register_user(
     face: Annotated[bytes, File()],
     face_video: Annotated[UploadFile, File(description="MP4 H.264/MPEG-4, 1–10 s, máximo 10 MiB")],
     service: AuthServiceDep,
-) -> UserResponse:
+) -> RegistrationResponse:
     try:
         user_data = UserRequest.model_validate_json(request)
     except ValidationError as exc:
@@ -118,7 +122,14 @@ def register_user(
         ) from exc
     video = _read_video(face_video)
     user = service.register_user(user_data, face, video)
-    return user
+    return complete_registration(service.user_repository.session, user)
+
+
+def complete_registration(session: Session, user: UserResponse) -> RegistrationResponse:
+    # El fallo remoto ocurre después del commit local; no hay transacción distribuida.
+    session.commit()
+    result = provision_account(user.id, f"{user.names} {user.surnames}", str(user.email))
+    return RegistrationResponse(**user.model_dump(), accountProvisioningStatus=result)
 
 
 @router.patch(
@@ -145,7 +156,7 @@ def regenerate_activation_code(user_id: UUID, service: UserServiceDep) -> None:
 
 @router.post(
     '/login/face',
-    response_model=LoginResponse,
+    response_model=UserLoginResponse,
     status_code=status.HTTP_200_OK,
 )
 async def login_with_face(
@@ -154,7 +165,7 @@ async def login_with_face(
     face_video: Annotated[UploadFile, File(description="MP4 H.264/MPEG-4, 1–10 s, máximo 10 MiB")],
     service: AuthServiceDep,
     redis : Annotated[Redis,Depends(get_redis)]
-) -> LoginResponse:
+) -> UserLoginResponse:
     video = await run_in_threadpool(_read_video, face_video)
     user = await run_in_threadpool(service.user_repository.find_by_mac, mac_id)
     user_id = str(user.id) if user is not None else None
@@ -188,11 +199,12 @@ async def login_with_face(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="No se pudo iniciar sesión",
         ) from exc
-    return LoginResponse(access_token=token)
+    provisioning = await run_in_threadpool(provision_account, UUID(payload.sub), payload.names, str(user.email))
+    return UserLoginResponse(access_token=token, accountProvisioningStatus=provisioning)
 
 @router.post(
     "/login/credentials/user",
-    response_model=LoginResponse,
+    response_model=UserLoginResponse,
     responses={202: {"model": DeviceChangeRequired}},
     status_code=status.HTTP_200_OK,
 )
@@ -200,7 +212,7 @@ async def login_user_with_credentials(
     request: UserLoginRequest,
     service: AuthServiceDep,
     redis: Annotated[Redis, Depends(get_redis)],
-) -> LoginResponse:
+) -> UserLoginResponse | JSONResponse:
     user = await run_in_threadpool(service.user_repository.find_by_document, request.document)
     user_id = str(user.id) if user is not None else None
     if user_id and await login_locked(redis, user_id):
@@ -234,7 +246,8 @@ async def login_user_with_credentials(
             detail="Credenciales inválidas o cuenta no disponible",
         ) from exc
 
-    return LoginResponse(access_token=token)
+    provisioning = await run_in_threadpool(provision_account, UUID(payload.sub), payload.names, str(user.email))
+    return UserLoginResponse(access_token=token, accountProvisioningStatus=provisioning)
 
 
 @router.post(

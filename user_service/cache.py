@@ -34,8 +34,8 @@ async def login_succeeded(redis: Redis, user_id: str) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     redis = Redis(
-        host="localhost",
-        port=6379,
+        host=os.getenv("REDIS_HOST", "localhost"),
+        port=int(os.getenv("REDIS_PORT", "6379")),
         decode_responses=True
     )
     try:

@@ -27,7 +27,8 @@ def create_access_token(
     principal_type: Literal["user", "admin"],
     names: str,
     permissions: list[str],
-    jti:str | None= None
+    jti:str | None= None,
+    email: str | None = None
 ) -> str:
     now = datetime.now(timezone.utc)
     payload = {
@@ -43,6 +44,8 @@ def create_access_token(
             minutes=int(ACCESS_TOKEN_MINUTES),
         ),
     }
+    if email is not None:
+        payload["email"] = email
     return jwt.encode(
         payload,
         load_private_key(),

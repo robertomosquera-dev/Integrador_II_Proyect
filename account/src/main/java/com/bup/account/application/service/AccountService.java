@@ -3,7 +3,7 @@ package com.bup.account.application.service;
 import com.bup.account.application.dto.AccountResponse;
 import com.bup.account.application.dto.AccountSummaryResponse;
 import com.bup.account.application.dto.AccountStatusChangedEvent;
-import com.bup.account.application.dto.CreateProductRequest;
+import com.bup.account.application.dto.ProvisionAccountRequest;
 import com.bup.account.application.dto.ProductResponse;
 import com.bup.account.application.dto.StatusChangeResponse;
 import com.bup.account.application.dto.UpdateAccountStatusRequest;
@@ -14,6 +14,7 @@ import com.bup.account.application.port.in.CreateAccountUseCase;
 import com.bup.account.application.port.in.CreateProductUseCase;
 import com.bup.account.application.port.in.GetAccountByUserUseCase;
 import com.bup.account.application.port.in.GetAccountSummaryUseCase;
+import com.bup.account.application.port.in.ProvisionAccountUseCase;
 import com.bup.account.application.port.out.AccountEventPublisherPort;
 import com.bup.account.application.port.out.AccountRepositoryPort;
 import com.bup.account.application.port.out.AccountStatusHistoryRepositoryPort;
@@ -23,7 +24,6 @@ import com.bup.account.domain.model.Account;
 import com.bup.account.domain.model.AccountStatus;
 import com.bup.account.domain.model.AccountStatusHistory;
 import com.bup.account.domain.model.Product;
-import com.bup.account.domain.model.ProductType;
 import com.bup.account.domain.model.ProductStatus;
 import com.bup.account.infrastructure.client.UserClient;
 import lombok.RequiredArgsConstructor;
@@ -40,9 +40,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AccountService implements CreateAccountUseCase, ChangeAccountStatusUseCase,
-        GetAccountByUserUseCase, GetAccountSummaryUseCase {
-
-    private static final String INITIAL_PRODUCT_ALIAS = "Cuenta bancaria";
+        GetAccountByUserUseCase, GetAccountSummaryUseCase, ProvisionAccountUseCase {
 
     private static final String CREATION_REASON = "Creacion de la cuenta";
 
@@ -110,6 +108,19 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
         String currentUserEmail = currentUserPort.getCurrentUserEmail();
         String ownerFullName = currentUserPort.getCurrentUserFullName();
 
+        accountRepositoryPort.lockUser(currentUserId);
+        return createAccount(currentUserId, currentUserEmail, ownerFullName);
+    }
+
+    @Override
+    @Transactional
+    public AccountResponse provisionAccount(UUID userId, ProvisionAccountRequest request) {
+        accountRepositoryPort.lockUser(userId);
+        if (accountRepositoryPort.findByUserId(userId).isPresent()) return getAccountByUserId(userId);
+        return createAccount(userId, request.email(), request.ownerFullName());
+    }
+
+    private AccountResponse createAccount(UUID currentUserId, String currentUserEmail, String ownerFullName) {
         //Creamos una instacia de cuenta con los datos del usuario
         Account account = Account.builder()
                 .userId(currentUserId)
@@ -129,11 +140,7 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
         publishStatusChanged(account, currentUserEmail, null, AccountStatus.ACTIVE, CREATION_REASON);
 
         //Creamos el producto inicial (Por ahora esta definido como cuenta de ahorro)
-        ProductResponse initialProduct = createProductUseCase.createProduct(
-                CreateProductRequest.builder()
-                        .type(ProductType.SAVINGS)
-                        .alias(INITIAL_PRODUCT_ALIAS)
-                        .build());
+        ProductResponse initialProduct = createProductUseCase.createInitialProduct(currentUserId);
 
         //Mapeamos el objecto de dominio a dto
         AccountResponse response = accountDtoMapper.toResponse(account);

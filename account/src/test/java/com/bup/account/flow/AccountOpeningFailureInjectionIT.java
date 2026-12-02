@@ -33,7 +33,7 @@ class AccountOpeningFailureInjectionIT {
     @BeforeEach
     void setup() {
         databaseCleaner.clean();
-        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class)).build();
     }
 
     @Test
@@ -44,7 +44,7 @@ class AccountOpeningFailureInjectionIT {
         when(products.create(any(Product.class)))
                 .thenThrow(new IllegalStateException("Product creation failed"));
 
-        mvc.perform(post("/accounts").header("X-User-Id", user)
+        mvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(user))
                         .header("X-User-Email", "owner@example.test")
                         .header("X-User-Full-Name", "Owner"))
                 .andExpect(status().isConflict());

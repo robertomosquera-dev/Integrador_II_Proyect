@@ -26,9 +26,10 @@ def test_user_credentials_login_through_its_public_endpoint(
     fake_redis,
     user_service: UserService,
     registration_request: UserRequest,
+    activation_code,
 ):
     user = user_service.save_user(registration_request, [0.0] * 128)
-    user_service.activate_user(user.id)
+    user_service.activate_user(user.id, activation_code(user.id))
 
     before = int(time())
     response = auth_client.post(
@@ -163,6 +164,7 @@ def test_face_login_after_registration_through_http(
     registration_request: UserRequest,
     registration_photo: bytes,
     db_session: Session,
+    activation_code,
 ):
     permission = PermissionEntity(
         id=uuid7(),
@@ -181,7 +183,7 @@ def test_face_login_after_registration_through_http(
         },
     )
     assert registration.status_code == 201, registration.text
-    user_service.activate_user(UUID(registration.json()["id"]))
+    user_service.activate_user(UUID(registration.json()["id"]), activation_code(UUID(registration.json()["id"])))
 
     before = int(time())
     login = auth_client.post(
@@ -236,6 +238,7 @@ def test_face_login_rejects_different_person_through_http(
     registration_request: UserRequest,
     registration_photo: bytes,
     different_person_photo: bytes,
+    activation_code,
 ):
     registration = auth_client.post(
         "/auth/register/user",
@@ -246,7 +249,7 @@ def test_face_login_rejects_different_person_through_http(
         },
     )
     assert registration.status_code == 201, registration.text
-    user_service.activate_user(UUID(registration.json()["id"]))
+    user_service.activate_user(UUID(registration.json()["id"]), activation_code(UUID(registration.json()["id"])))
 
     login = auth_client.post(
         "/auth/login/face",
@@ -268,6 +271,7 @@ def test_face_login_accepts_second_photo_of_same_person_through_http(
     registration_request: UserRequest,
     registration_photo: bytes,
     same_person_photo: bytes,
+    activation_code,
 ):
     registration = auth_client.post(
         "/auth/register/user",
@@ -278,7 +282,7 @@ def test_face_login_accepts_second_photo_of_same_person_through_http(
         },
     )
     assert registration.status_code == 201, registration.text
-    user_service.activate_user(UUID(registration.json()["id"]))
+    user_service.activate_user(UUID(registration.json()["id"]), activation_code(UUID(registration.json()["id"])))
 
     login = auth_client.post(
         "/auth/login/face",
@@ -304,6 +308,7 @@ def test_face_login_matches_only_its_registered_account_through_http(
     registration_photo: bytes,
     different_person_photo: bytes,
     third_person_photo: bytes,
+    activation_code,
 ):
     photos = (
         ("face.jpg", registration_photo, "image/jpeg"),
@@ -341,7 +346,7 @@ def test_face_login_matches_only_its_registered_account_through_http(
     fake_redis.values.pop(f"login-attempts:{accounts[2][0]}")
 
     for user_id, _ in accounts:
-        assert user_service.activate_user(user_id)
+        assert user_service.activate_user(user_id, activation_code(user_id))
 
     for account_index, (user_id, mac_address) in enumerate(accounts):
         for photo_index, photo in enumerate(photos):

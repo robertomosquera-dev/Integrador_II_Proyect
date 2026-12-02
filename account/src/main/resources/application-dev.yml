@@ -9,3 +9,6 @@ mcc:
   user: ${MCC_USER_URL:http://localhost:3000}
 server:
   port: ${ACCOUNT_PORT:8082}
+account:
+  sandbox-credit:
+    enabled: true

@@ -27,8 +27,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import({com.bup.account.infrastructure.security.SecurityConfig.class, com.bup.account.support.security.TestSecurityConfiguration.class})
 @WebMvcTest(TransferController.class)
 class TransferControllerWebTest {
+    @Autowired org.springframework.web.context.WebApplicationContext context;
+    @org.junit.jupiter.api.BeforeEach
+    void authenticateDefaultRequest() {
+        mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
+                .defaultRequest(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/")
+                    .header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(
+                        com.bup.account.support.data.AccountTestData.USER_ID, false))).build();
+    }
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @MockitoBean TransferMoneyUseCase transfers;

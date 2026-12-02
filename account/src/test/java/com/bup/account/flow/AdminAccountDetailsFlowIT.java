@@ -36,7 +36,7 @@ class AdminAccountDetailsFlowIT {
     @BeforeEach
     void setUp() {
         databaseCleaner.clean();
-        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
                 .defaultRequest(get("/").header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
@@ -46,15 +46,15 @@ class AdminAccountDetailsFlowIT {
     void administrador_ve_la_cuenta_y_sus_productos() throws Exception {
         UUID ownerId = UUID.randomUUID();
         UUID otherOwnerId = UUID.randomUUID();
-        mockMvc.perform(post("/accounts").header("X-User-Id", ownerId))
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(ownerId)))
                 .andExpect(status().isCreated());
-        mockMvc.perform(post("/products").header("X-User-Id", ownerId)
+        mockMvc.perform(post("/products").with(com.bup.account.support.security.TestAuth.user(ownerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"type":"CHECKING","alias":"Cuenta corriente"}
                                 """))
                 .andExpect(status().isCreated());
-        mockMvc.perform(post("/accounts").header("X-User-Id", otherOwnerId))
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(otherOwnerId)))
                 .andExpect(status().isCreated());
 
         var account = accounts.findByUserId(ownerId).orElseThrow();
@@ -62,7 +62,7 @@ class AdminAccountDetailsFlowIT {
         accounts.saveAndFlush(account);
 
         mockMvc.perform(get("/admin/users/{userId}/account", ownerId)
-                        .header("X-Admin-Token", "test-admin-secret"))
+                        .header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(com.bup.account.support.security.TestAuth.ADMIN, true)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(account.getId().toString()))
                 .andExpect(jsonPath("$.userId").value(ownerId.toString()))
@@ -77,29 +77,29 @@ class AdminAccountDetailsFlowIT {
         UUID ownerId = UUID.randomUUID();
 
         mockMvc.perform(get("/admin/users/{userId}/account", ownerId))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/admin/users/{userId}/account", ownerId)
                         .header("X-Admin-Token", "incorrecta"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
     void consulta_administrativa_rechaza_cuenta_inexistente() throws Exception {
         mockMvc.perform(get("/admin/users/{userId}/account", UUID.randomUUID())
-                        .header("X-Admin-Token", "test-admin-secret"))
+                        .with(com.bup.account.support.security.TestAuth.admin()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString(
                         "Account not found for user")));
     }
 
     @Test
-    void abono_y_consulta_global_rechazan_solicitudes_sin_permiso() throws Exception {
+    void abono_y_consulta_global_rechazan_solicitudes_sin_autenticacion() throws Exception {
         mockMvc.perform(post("/admin/products/{productId}/credit", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":100}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get("/admin/transactions"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 }

@@ -19,8 +19,8 @@ public class OpenApiConfig implements WebMvcConfigurer {
                 .description("""
                         Cuentas, productos, transferencias y auditoria de estados.
 
-                        El usuario autenticado se simula con la cabecera X-User-Id mientras no \
-                        exista el JWT."""));
+                        Autenticación mediante Authorization: Bearer con JWT RS256 de User Service. \
+                        Las rutas internas requieren X-Internal-Token."""));
     }
 
     /**

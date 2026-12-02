@@ -61,19 +61,19 @@ class TransferFlowIT {
     @BeforeEach
     void setUp() {
         databaseCleaner.clean();
-        mockMvc = MockMvcBuilders.webAppContextSetup(context)
-                .defaultRequest(post("/").header("X-Admin-Token", "test-admin-secret")
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
+                .defaultRequest(post("/").header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(com.bup.account.support.security.TestAuth.ADMIN, true))
                         .header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
     }
 
     private void createAccount(UUID user) throws Exception {
-        mockMvc.perform(post("/accounts").header("X-User-Id", user)).andExpect(status().isCreated());
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(user))).andExpect(status().isCreated());
     }
 
     private UUID createProduct(UUID user, String type, String alias) throws Exception {
-        String body = mockMvc.perform(post("/products").header("X-User-Id", user)
+        String body = mockMvc.perform(post("/products").with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "type": "%s", "alias": "%s" }
@@ -120,7 +120,7 @@ class TransferFlowIT {
         UUID source = firstProductOf(userA);
         fund(source, "1.0000");
         String number = productRepository.findById(source).orElseThrow().getCardNumber();
-        mockMvc.perform(post("/products/valid-product").header("X-User-Id", userA)
+        mockMvc.perform(post("/products/valid-product").with(com.bup.account.support.security.TestAuth.user(userA))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"productAccountNumber\":\"" + number + "\",\"amount\":0.0001}"))
                 .andExpect(status().isOk())
@@ -138,11 +138,11 @@ class TransferFlowIT {
         String key = UUID.randomUUID().toString();
         String body = transferBody(source, destination, "30.00");
 
-        String first = mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        String first = mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String second = mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        String second = mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -161,7 +161,7 @@ class TransferFlowIT {
         assertThat(movementsForResponse(first)).hasSize(2);
         assertThat(movementRepository.count()).isEqualTo(3);
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "31.00")))
                 .andExpect(status().isConflict());
@@ -223,7 +223,7 @@ class TransferFlowIT {
         UUID destination = createProduct(userA, "CHECKING", "Cuenta principal");
         fund(source, "100.0000");
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "30.00")))
@@ -247,7 +247,7 @@ class TransferFlowIT {
         UUID destination = firstProductOf(userB);
         fund(source, "200.0000");
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "75.50")))
@@ -267,7 +267,7 @@ class TransferFlowIT {
         UUID destination = createProduct(userA, "SAVINGS", "Viajes");
         fund(source, "100.0000");
 
-        String response = mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        String response = mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "40.00")))
@@ -311,7 +311,7 @@ class TransferFlowIT {
         UUID destination = createProduct(userA, "CHECKING", "Cuenta principal");
         fund(source, "10.0000");
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "500.00")))
@@ -334,7 +334,7 @@ class TransferFlowIT {
         UUID source = firstProductOf(userA);
         fund(source, "100.0000");
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, UUID.randomUUID(), "10.00")))
@@ -355,7 +355,7 @@ class TransferFlowIT {
         UUID destination = firstProductOf(userB);
         fund(source, "100.00");
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userB)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userB))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "10.00")))
@@ -381,7 +381,7 @@ class TransferFlowIT {
                 .replace(productRepository.findById(destination).orElseThrow().getCardNumber(),
                         productRepository.findById(source).orElseThrow().getCardNumber());
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
@@ -401,7 +401,7 @@ class TransferFlowIT {
         UUID source = firstProductOf(userA);
         UUID destination = createProduct(userA, "CHECKING", "Cuenta principal");
 
-        mockMvc.perform(post("/transfers").header("X-User-Id", userA)
+        mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(source, destination, "-5.00")))

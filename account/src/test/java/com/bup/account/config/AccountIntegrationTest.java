@@ -19,9 +19,9 @@ import java.lang.annotation.Target;
 @SpringBootTest(properties = {
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate",
-        "ACCOUNT_ADMIN_TOKEN=test-admin-secret"
+        "account.sandbox-credit.enabled=true"
 })
-@Import(PostgreSqlTestConfiguration.class)
+@Import({PostgreSqlTestConfiguration.class, com.bup.account.support.security.TestSecurityConfiguration.class})
 @MockitoBean(types = {KafkaAdmin.class, KafkaTemplate.class})
 public @interface AccountIntegrationTest {
 }

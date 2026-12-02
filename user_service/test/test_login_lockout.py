@@ -5,10 +5,10 @@ from unittest.mock import AsyncMock
 
 
 @pytest.mark.usefixtures("accepted_liveness")
-def test_shared_lockout_and_success_reset(auth_client, fake_redis, user_service, registration_request, monkeypatch):
+def test_shared_lockout_and_success_reset(auth_client, fake_redis, user_service, registration_request, monkeypatch, activation_code):
     monkeypatch.setattr(cache, "LOGIN_LOCK_SECONDS", 30)
     user = user_service.save_user(registration_request, [0.0] * 128)
-    user_service.activate_user(user.id)
+    user_service.activate_user(user.id, activation_code(user.id))
     key = f"login-attempts:{user.id}"
     credentials = {"document": user.document, "password": "incorrecta", "mac_id": user.mac_address}
     face = {"face": ("face.jpg", b"invalid", "image/jpeg"), "face_video": ("video.mp4", b"x", "video/mp4")}

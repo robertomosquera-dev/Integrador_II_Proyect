@@ -55,9 +55,10 @@ def test_user_login_returns_token_with_permissions(
     auth_service: AuthService,
     user_service: UserService,
     permission_repository: PermissionRepository,
+    activation_code,
 ):
     user = create_user(user_service)
-    user_service.activate_user(user.id)
+    user_service.activate_user(user.id, activation_code(user.id))
     permission_repository.find_permissions_by_id = Mock(return_value=["users.read"])
 
     jti = str(uuid7())
@@ -140,10 +141,11 @@ def test_user_login_rejects_non_active_status(
     auth_service: AuthService,
     user_service: UserService,
     status: UserStatus,
+    activation_code,
 ):
     user = create_user(user_service)
     if status == UserStatus.SUSPENDED:
-        user_service.activate_user(user.id)
+        user_service.activate_user(user.id, activation_code(user.id))
     if status != UserStatus.INACTIVE:
         user_service.change_status(user.id, status)
 
@@ -171,6 +173,7 @@ def test_face_login_returns_user_token_with_permissions(
     registration_request: UserRequest,
     registration_photo: bytes,
     db_session: Session,
+    activation_code,
 ):
     permission = PermissionEntity(
         id=uuid7(),
@@ -181,7 +184,7 @@ def test_face_login_returns_user_token_with_permissions(
     db_session.flush()
 
     user = auth_service.register_user(registration_request, registration_photo, b"")
-    auth_service.user_service.activate_user(user.id)
+    auth_service.user_service.activate_user(user.id, activation_code(user.id))
     token = auth_service.login_face_user(
         registration_request.mac_address,
         registration_photo,
@@ -219,9 +222,10 @@ def test_face_login_rejects_low_similarity(
     registration_request: UserRequest,
     registration_photo: bytes,
     monkeypatch: pytest.MonkeyPatch,
+    activation_code,
 ):
     user = auth_service.register_user(registration_request, registration_photo, b"")
-    auth_service.user_service.activate_user(user.id)
+    auth_service.user_service.activate_user(user.id, activation_code(user.id))
     recognizer = Mock()
     recognizer.match.return_value = 0.45
     monkeypatch.setattr("auth.service.reconocedor", recognizer)

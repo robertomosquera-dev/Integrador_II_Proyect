@@ -74,6 +74,10 @@ public final class TransferLedgerFixture {
 
     public static <T> T asUser(UUID user, Supplier<T> operation) {
         var previous = RequestContextHolder.getRequestAttributes();
+        var previousSecurity = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        var security = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        security.setAuthentication(com.bup.account.support.security.TestAuth.authentication(user));
+        org.springframework.security.core.context.SecurityContextHolder.setContext(security);
         var request = new MockHttpServletRequest();
         request.addHeader("X-User-Id", user.toString());
         request.addHeader("X-User-Email", "owner@example.test");
@@ -83,6 +87,7 @@ public final class TransferLedgerFixture {
         try {
             return operation.get();
         } finally {
+            org.springframework.security.core.context.SecurityContextHolder.setContext(previousSecurity);
             attributes.requestCompleted();
             if (previous == null) RequestContextHolder.resetRequestAttributes();
             else RequestContextHolder.setRequestAttributes(previous);

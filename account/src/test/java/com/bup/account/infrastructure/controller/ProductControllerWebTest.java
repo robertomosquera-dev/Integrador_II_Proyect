@@ -38,10 +38,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import({com.bup.account.infrastructure.security.SecurityConfig.class, com.bup.account.support.security.TestSecurityConfiguration.class})
 @WebMvcTest(ProductController.class)
 class ProductControllerWebTest {
     private static final UUID PRODUCT_ID = UUID.fromString("00000000-0000-0000-0000-000000000201");
     private static final String CIP = "11111111111111111111";
+    @Autowired org.springframework.web.context.WebApplicationContext context;
+    @org.junit.jupiter.api.BeforeEach
+    void authenticateDefaultRequest() {
+        mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
+                .defaultRequest(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/")
+                    .header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(
+                        com.bup.account.support.data.AccountTestData.USER_ID, false))).build();
+    }
     @Autowired MockMvc mvc;
     @MockitoBean CreateProductUseCase create;
     @MockitoBean GetProductsUseCase list;
@@ -123,17 +133,17 @@ class ProductControllerWebTest {
     }
 
     @Test
-    void alta_serializa_producto_sin_exponer_numero_de_tarjeta() throws Exception {
+    void alta_serializa_numero_necesario_para_iniciar_transferencia() throws Exception {
         var request = ProductTestData.createRequest(ProductType.SAVINGS, "Ahorros");
         when(create.createProduct(request)).thenReturn(new ProductResponse(PRODUCT_ID, ProductType.SAVINGS,
-                "Ahorros", BigDecimal.ZERO, "PEN", ProductStatus.ACTIVE, CIP));
+                "Ahorros", BigDecimal.ZERO, "PEN", ProductStatus.ACTIVE, CIP, "1234567890123456"));
         mvc.perform(post("/products").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"SAVINGS\",\"alias\":\"Ahorros\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/products/" + PRODUCT_ID))
                 .andExpect(jsonPath("$.cip").value(CIP))
                 .andExpect(jsonPath("$.balance").value(0))
-                .andExpect(jsonPath("$.cardNumber").doesNotExist());
+                .andExpect(jsonPath("$.cardNumber").value(org.hamcrest.Matchers.matchesRegex("\\d{16}")));
         verify(create).createProduct(request);
     }
 

@@ -55,14 +55,14 @@ class AccountStatusFlowIT {
     @BeforeEach
     void setUp() {
         databaseCleaner.clean();
-        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
                 .defaultRequest(get("/").header("X-User-Email", "titular@bup.test")
                         .header("X-User-Full-Name", "Titular Prueba"))
                 .build();
     }
 
     private UUID createAccount(UUID owner) throws Exception {
-        mockMvc.perform(post("/accounts").header("X-User-Id", owner)).andExpect(status().isCreated());
+        mockMvc.perform(post("/accounts").with(com.bup.account.support.security.TestAuth.user(owner))).andExpect(status().isCreated());
         return accountRepository.findByUserId(owner).orElseThrow().getId();
     }
 
@@ -73,7 +73,7 @@ class AccountStatusFlowIT {
     }
 
     private void changeStatus(UUID accountId, UUID owner, String status, String reason) throws Exception {
-        mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", owner)
+        mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(owner))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody(status, reason)))
                 .andExpect(status().isOk());
@@ -81,8 +81,7 @@ class AccountStatusFlowIT {
 
     private void changeStatusByAdmin(UUID accountId, UUID owner, String target) throws Exception {
         mockMvc.perform(patch("/admin/users/{userId}/accounts/{accountId}/status", owner, accountId)
-                        .header("X-User-Id", admin)
-                        .header("X-Admin-Token", "test-admin-secret")
+                        .with(com.bup.account.support.security.TestAuth.admin(admin))
                         .header("X-Account-Owner-Email", "titular@bup.test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody(target, "Revision administrativa")))
@@ -113,21 +112,19 @@ class AccountStatusFlowIT {
     void acceso_administrativo_rechaza_sin_permiso() throws Exception {
         UUID accountId = createAccount(user);
         mockMvc.perform(patch("/admin/users/{userId}/accounts/{accountId}/status", user, accountId)
-                        .header("X-User-Id", admin)
+                        .with(com.bup.account.support.security.TestAuth.user(admin))
                         .header("X-Account-Owner-Email", "titular@bup.test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("SUSPENDED", "Intento sin credencial")))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("Administrative permission required"));
+                .andExpect(status().isForbidden());
 
         mockMvc.perform(patch("/admin/users/{userId}/accounts/{accountId}/status", user, accountId)
-                        .header("X-User-Id", admin)
+                        .with(com.bup.account.support.security.TestAuth.user(admin))
                         .header("X-Admin-Token", "invalid")
                         .header("X-Account-Owner-Email", "titular@bup.test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("SUSPENDED", "Intento sin permiso")))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("Administrative permission required"));
+                .andExpect(status().isForbidden());
 
         assertThat(accountRepository.findById(accountId).orElseThrow().getStatus())
                 .isEqualTo(AccountStatus.ACTIVE);
@@ -139,7 +136,7 @@ class AccountStatusFlowIT {
     void la_creacion_registra_el_historial_inicial() throws Exception {
         UUID accountId = createAccount(user);
 
-        mockMvc.perform(get("/accounts/{id}/status-history", accountId).header("X-User-Id", user))
+        mockMvc.perform(get("/accounts/{id}/status-history", accountId).with(com.bup.account.support.security.TestAuth.user(user)))
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
@@ -164,7 +161,7 @@ class AccountStatusFlowIT {
                 .isEqualTo(AccountStatus.ACTIVE);
 
         // Mas reciente primero: reactivacion, suspension, creacion.
-        mockMvc.perform(get("/accounts/{id}/status-history", accountId).header("X-User-Id", user))
+        mockMvc.perform(get("/accounts/{id}/status-history", accountId).with(com.bup.account.support.security.TestAuth.user(user)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].previousStatus").value("INACTIVE"))
@@ -180,7 +177,7 @@ class AccountStatusFlowIT {
     void no_cierra_desde_activa() throws Exception {
         UUID accountId = createAccount(user);
 
-        mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", user)
+        mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("CLOSED", "Cierre definitivo de la cuenta")))
                 .andExpect(status().isConflict());
@@ -196,7 +193,7 @@ class AccountStatusFlowIT {
         UUID accountId = createAccount(user);
         changeStatus(accountId, user, "INACTIVE", "Pausa voluntaria");
 
-        mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", user)
+        mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("CLOSED", "Cierre definitivo de la cuenta")))
                 .andExpect(status().isConflict());
@@ -215,8 +212,7 @@ class AccountStatusFlowIT {
         productRepository.saveAndFlush(product);
 
         mockMvc.perform(patch("/admin/users/{userId}/accounts/{accountId}/status", user, accountId)
-                        .header("X-User-Id", admin)
-                        .header("X-Admin-Token", "test-admin-secret")
+                        .with(com.bup.account.support.security.TestAuth.admin(admin))
                         .header("X-Account-Owner-Email", "titular@bup.test")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("CLOSED", "Cierre administrativo")))
@@ -237,7 +233,7 @@ class AccountStatusFlowIT {
         int historyBefore = historyRepository.findByAccount_IdOrderByChangedAtDesc(accountId).size();
 
         for (String target : new String[]{"ACTIVE", "INACTIVE"}) {
-            mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", user)
+            mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(user))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(statusBody(target, "Intento de reapertura")))
                     .andExpect(status().isConflict())
@@ -258,7 +254,7 @@ class AccountStatusFlowIT {
         accountRepository.saveAndFlush(suspended);
 
         for (String target : new String[]{"ACTIVE", "INACTIVE"}) {
-            mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", user)
+            mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(user))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(statusBody(target, "Intento del propietario")))
                     .andExpect(status().isConflict());
@@ -274,7 +270,7 @@ class AccountStatusFlowIT {
     void rechaza_la_transicion_al_mismo_estado() throws Exception {
         UUID accountId = createAccount(user);
 
-        mockMvc.perform(patch("/accounts/{id}/status", accountId).header("X-User-Id", user)
+        mockMvc.perform(patch("/accounts/{id}/status", accountId).with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("ACTIVE", "Sin cambio")))
                 .andExpect(status().isConflict())
@@ -290,13 +286,13 @@ class AccountStatusFlowIT {
         UUID otherAccountId = createAccount(otherUser);
         createAccount(user);
 
-        mockMvc.perform(patch("/accounts/{id}/status", otherAccountId).header("X-User-Id", user)
+        mockMvc.perform(patch("/accounts/{id}/status", otherAccountId).with(com.bup.account.support.security.TestAuth.user(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusBody("INACTIVE", "Ajena")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Account does not belong to the current user"));
 
-        mockMvc.perform(get("/accounts/{id}/status-history", otherAccountId).header("X-User-Id", user))
+        mockMvc.perform(get("/accounts/{id}/status-history", otherAccountId).with(com.bup.account.support.security.TestAuth.user(user)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Account does not belong to the current user"));
 
@@ -308,7 +304,7 @@ class AccountStatusFlowIT {
     @Test
     @DisplayName("Account inexistente: 400")
     void cuenta_inexistente() throws Exception {
-        mockMvc.perform(get("/accounts/{id}/status-history", UUID.randomUUID()).header("X-User-Id", user))
+        mockMvc.perform(get("/accounts/{id}/status-history", UUID.randomUUID()).with(com.bup.account.support.security.TestAuth.user(user)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("Account not found")));
     }

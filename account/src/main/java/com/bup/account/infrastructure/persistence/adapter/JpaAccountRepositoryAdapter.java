@@ -7,6 +7,7 @@ import com.bup.account.infrastructure.persistence.entity.AccountEntity;
 import com.bup.account.infrastructure.persistence.repository.SpringDataAccountRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,14 @@ public class JpaAccountRepositoryAdapter implements AccountRepositoryPort {
     private final SpringDataAccountRepository repository;
 
     private final AccountPersistenceMapper mapper;
+
+    private final JdbcTemplate jdbc;
+
+    @Override
+    public void lockUser(UUID userId) {
+        // La fila Account aún puede no existir; el bloqueo dura hasta el commit/rollback.
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> (Void) null, userId.toString());
+    }
 
     //Por ahora algo simple, luego puede cambiar
     @Override

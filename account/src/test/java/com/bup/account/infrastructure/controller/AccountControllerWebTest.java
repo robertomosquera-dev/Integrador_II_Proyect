@@ -29,11 +29,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import({com.bup.account.infrastructure.security.SecurityConfig.class, com.bup.account.support.security.TestSecurityConfiguration.class})
 @WebMvcTest(AccountController.class)
 class AccountControllerWebTest {
     private static final UUID ACCOUNT_ID = UUID.fromString("00000000-0000-0000-0000-000000000101");
     private static final UUID USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
+    @Autowired org.springframework.web.context.WebApplicationContext context;
+    @org.junit.jupiter.api.BeforeEach
+    void authenticateDefaultRequest() {
+        mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(org.springframework.security.web.FilterChainProxy.class))
+                .defaultRequest(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/")
+                    .header("Authorization", "Bearer " + com.bup.account.support.security.TestAuth.token(
+                        com.bup.account.support.data.AccountTestData.USER_ID, false))).build();
+    }
     @Autowired MockMvc mvc;
     @MockitoBean CreateAccountUseCase create;
     @MockitoBean ChangeAccountStatusUseCase changeStatus;

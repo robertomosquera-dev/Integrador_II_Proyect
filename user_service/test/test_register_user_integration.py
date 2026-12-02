@@ -20,6 +20,7 @@ def test_register_user_with_real_biometric_models(
     auth_client: TestClient,
     db_session: Session,
     registration_request: UserRequest,
+    account_http,
 ):
     response = auth_client.post(
         "/auth/register/user",
@@ -31,6 +32,7 @@ def test_register_user_with_real_biometric_models(
     )
 
     assert response.status_code == 201, response.text
+    assert response.json()["accountProvisioningStatus"] == "READY"
     user_id = UUID(response.json()["id"])
     user = db_session.get(UserEntity, user_id)
     assert user is not None
@@ -39,13 +41,21 @@ def test_register_user_with_real_biometric_models(
 
 
 @pytest.mark.usefixtures("accepted_liveness")
+@pytest.mark.parametrize("available", [True, False])
 def test_register_user_creates_account_with_user_permissions(
     auth_client: TestClient,
     db_session: Session,
     registration_request: UserRequest,
     registration_image: bytes,
     monkeypatch: pytest.MonkeyPatch,
+    account_http,
+    available,
 ):
+    calls, hook = account_http
+    if not available:
+        def unavailable(call):
+            raise ConnectionError("Account unavailable")
+        hook[0] = unavailable
     user_permission = PermissionEntity(
         id=uuid7(), name=f"users.test.{uuid7()}", target=PermissionTarget.USER
     )
@@ -74,6 +84,8 @@ def test_register_user_creates_account_with_user_permissions(
     assert response.status_code == 201, response.text
     body = response.json()
     user_id = UUID(body["id"])
+    assert body["accountProvisioningStatus"] == ("READY" if available else "PENDING")
+    assert calls == [(str(user_id), {"ownerFullName": "Usuario De Prueba", "email": str(registration_request.email)})]
     assert body["email"] == str(registration_request.email)
     assert body["status"] == UserStatus.INACTIVE.value
     assert "password" not in body

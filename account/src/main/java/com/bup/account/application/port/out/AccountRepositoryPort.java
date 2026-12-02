@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface AccountRepositoryPort {
     Account create(Account accountEntity);
 
+    void lockUser(UUID userId);
+
     /** La relacion con el usuario es 1:1, por eso devuelve como mucho una Account. */
     Optional<Account> findByUserId(UUID userId);
 

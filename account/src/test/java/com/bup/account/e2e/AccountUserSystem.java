@@ -217,6 +217,130 @@ class AccountUserSystem {
         }
     }
 
+    @Test
+    void transactionTransfer() throws Exception {
+        Path temp = Files.createTempDirectory("transaction-e2e-");
+        Process account = null, transaction = null, gateway = null;
+        try (var accountDb = PostgreSqlTestConfiguration.newPostgresContainer();
+                var transactionDb = new PostgreSQLContainer<>("postgres:16-alpine")) {
+            accountDb.start();
+            transactionDb.start();
+            int accountPort = freePort();
+            String accountUrl = "http://127.0.0.1:" + accountPort;
+            var accountEnv =
+                    accountEnvironment(
+                            accountDb, UUID.randomUUID().toString(), TestAuth.PUBLIC_KEY);
+            accountEnv.put("ACCOUNT_PORT", String.valueOf(accountPort));
+            accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED", "false");
+            account = startAccount(accountEnv, temp.resolve("account.log"));
+            awaitHttp(accountUrl + "/v3/api-docs", account);
+
+            int transactionPort = freePort();
+            String transactionUrl = "http://127.0.0.1:" + transactionPort;
+            var txEnv =
+                    Map.of(
+                            "TRANSACTION_DB_URL",
+                            transactionDb.getJdbcUrl(),
+                            "TRANSACTION_DB_USERNAME",
+                            transactionDb.getUsername(),
+                            "TRANSACTION_DB_PASSWORD",
+                            transactionDb.getPassword(),
+                            "TRANSACTION_PORT",
+                            String.valueOf(transactionPort),
+                            "ACCOUNT_SERVICE_URL",
+                            accountUrl,
+                            "TRANSACTION_JWT_PUBLIC_KEY",
+                            TestAuth.PUBLIC_KEY,
+                            "TRANSACTION_JWT_ISSUER",
+                            ISSUER,
+                            "TRANSACTION_JWT_AUDIENCE",
+                            AUDIENCE);
+            transaction =
+                    startProcess(
+                            java.util.List.of(
+                                    "java",
+                                    "-jar",
+                                    ROOT.resolve(
+                                                    "Transaction/target/Transaction-0.0.1-SNAPSHOT.jar")
+                                            .toString()),
+                            ROOT,
+                            txEnv,
+                            temp.resolve("transaction.log"));
+            awaitHttp(transactionUrl + "/v3/api-docs", transaction);
+            int gatewayPort = freePort();
+            var gatewayEnv =
+                    Map.of(
+                            "GATEWAY_PORT",
+                            String.valueOf(gatewayPort),
+                            "ACCOUNT_SERVICE_URL",
+                            accountUrl,
+                            "TRANSACTION_SERVICE_URL",
+                            transactionUrl,
+                            "GATEWAY_SECURITY_PUBLIC_KEY",
+                            TestAuth.PUBLIC_KEY,
+                            "GATEWAY_SECURITY_ISSUER",
+                            ISSUER,
+                            "GATEWAY_SECURITY_AUDIENCE",
+                            AUDIENCE);
+            gateway = startGateway(gatewayEnv, temp.resolve("gateway.log"));
+            String base = "http://127.0.0.1:" + gatewayPort;
+            awaitHttp(base + "/swagger-ui/index.html", gateway);
+            HttpClient http = HttpClient.newHttpClient();
+            var spec = getJson(http, base + "/openapi/transaction", null, 200);
+            assertTrue(((Map<?, ?>) spec.get("paths")).containsKey("/transfers"));
+            assertEquals(
+                    "/api/transaction",
+                    ((java.util.List<Map<String, Object>>) spec.get("servers"))
+                            .getFirst()
+                            .get("url"));
+            String accounts = base + "/api/account", transfers = base + "/api/transaction";
+            String sender = TestAuth.token(UUID.randomUUID(), false),
+                    recipient = TestAuth.token(UUID.randomUUID(), false);
+            for (String user : java.util.List.of(sender, recipient))
+                send(http, accounts + "/accounts", "POST", user, null, null, 201);
+            var source = list(http, accounts + "/products", sender, 200).getFirst();
+            var dest = list(http, accounts + "/products", recipient, 200).getFirst();
+            postJson(
+                    http,
+                    accounts + "/admin/products/" + source.get("id") + "/credit",
+                    TestAuth.token(TestAuth.ADMIN, true),
+                    "{\"amount\":1000}",
+                    200);
+            String body =
+                    """
+                    {"productAccountNumber":"%s","destinationAccountNumber":"%s","destinationCip":"%s","amount":250,"currency":"PEN"}
+                    """
+                            .formatted(
+                                    source.get("cardNumber"),
+                                    dest.get("cardNumber"),
+                                    dest.get("cip"));
+            String key = UUID.randomUUID().toString();
+            var created = postTransfer(http, transfers, sender, key, body, 201);
+            String operation = (String) created.get("operationId");
+            assertNotNull(operation);
+            assertEquals("COMPLETED", created.get("status"));
+            assertEquals(created, postTransfer(http, transfers, sender, key, body, 200));
+            assertEquals(
+                    created,
+                    getJson(
+                            http,
+                            transfers + "/transfers/" + created.get("transferId"),
+                            sender,
+                            200));
+            assertSummary(getJson(http, accounts + "/accounts/me/summary", sender, 200), "750");
+            assertSummary(getJson(http, accounts + "/accounts/me/summary", recipient, 200), "250");
+            assertHistoryAndDetail(
+                    http, accounts, sender, (String) source.get("id"), operation, "DEBIT");
+            assertHistoryAndDetail(
+                    http, accounts, recipient, (String) dest.get("id"), operation, "CREDIT");
+        } finally {
+            stop(gateway);
+            stop(transaction);
+            stop(account);
+            deleteTree(temp);
+        }
+    }
+
     private static Map<String, Path> requiredAssets() {
         Map<String, Path> paths = Map.of(
                 "ACCOUNT_E2E_FACE", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE", USER.resolve("test/face.jpg").toString())),
@@ -496,7 +620,7 @@ class AccountUserSystem {
         var urls = (java.util.List<Map<String, Object>>) config.get("urls");
         Map<String, String> selectedSpecs = urls.stream().collect(java.util.stream.Collectors.toMap(
                 row -> String.valueOf(row.get("name")), row -> String.valueOf(row.get("url"))));
-        assertEquals(Map.of("User Service", "/openapi/user", "Account", "/openapi/account"), selectedSpecs);
+        assertEquals(Map.of("User Service", "/openapi/user", "Account", "/openapi/account", "Transaction", "/openapi/transaction"), selectedSpecs);
 
         Map<String, Object> user = getJson(http, gatewayUrl + "/openapi/user", null, 200);
         Map<String, Object> account = getJson(http, gatewayUrl + "/openapi/account", null, 200);

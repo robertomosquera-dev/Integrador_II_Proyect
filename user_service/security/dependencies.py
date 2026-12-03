@@ -5,7 +5,7 @@ from security.schemas import AccessTokenPayload
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 def get_current_token(
-        credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer())
+        credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer(scheme_name="BearerAuth", bearerFormat="JWT"))
 ):
     return credentials.credentials
 

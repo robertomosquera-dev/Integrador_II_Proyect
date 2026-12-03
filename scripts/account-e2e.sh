@@ -42,4 +42,5 @@ PY
 fi
 "$ROOT/account/mvnw" -f "$ROOT/account/pom.xml" -DskipTests package
 "$ROOT/account/mvnw" -f "$ROOT/gateway/pom.xml" -DskipTests package
+"$ROOT/Transaction/mvnw" -f "$ROOT/Transaction/pom.xml" -DskipTests package
 "$ROOT/account/mvnw" -f "$ROOT/account/pom.xml" -Dtest=AccountUserSystem#registration_recovery_and_transfer_over_real_http test

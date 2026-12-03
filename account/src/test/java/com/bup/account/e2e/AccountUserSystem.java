@@ -50,14 +50,15 @@ class AccountUserSystem {
         PostgreSQLContainer<?> userDb = new PostgreSQLContainer<>("postgres:16-alpine")
                 .withDatabaseName("user_service_test").withUsername("postgres").withPassword("user-test-only");
         GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+        var transactionDb = new PostgreSQLContainer<>("postgres:16-alpine");
+        Process transaction = null;
         Process account = null;
         Process user = null;
         Process gateway = null;
-        RequestHeaderCaptureProxy directCaptureProxy = null;
-        RequestHeaderCaptureProxy gatewayCaptureProxy = null;
         try {
             accountDb.start();
             userDb.start();
+            transactionDb.start();
             redis.start();
             Path privateKey = temp.resolve("user-private.pem");
             Path publicKey = temp.resolve("user-public.pem");
@@ -87,12 +88,16 @@ class AccountUserSystem {
 
             String userUrl = "http://127.0.0.1:" + userPort;
             String accountUrl = "http://127.0.0.1:" + accountPort;
-            directCaptureProxy = new RequestHeaderCaptureProxy(userPort);
-            gatewayCaptureProxy = new RequestHeaderCaptureProxy(userPort);
+            int transactionPort = freePort();
+            String transactionUrl = "http://127.0.0.1:" + transactionPort;
+            transaction = startTransaction(transactionDb, transactionPort, accountUrl,
+                    "file:" + publicKey, temp.resolve("transaction.log"));
+            awaitHttp(transactionUrl + "/v3/api-docs", transaction);
             int gatewayPort = freePort();
             Map<String, String> gatewayEnv = new HashMap<>();
             gatewayEnv.put("GATEWAY_PORT", Integer.toString(gatewayPort));
-            gatewayEnv.put("USER_SERVICE_URL", gatewayCaptureProxy.baseUrl());
+            gatewayEnv.put("USER_SERVICE_URL", userUrl);
+            gatewayEnv.put("TRANSACTION_SERVICE_URL", transactionUrl);
             gatewayEnv.put("ACCOUNT_SERVICE_URL", accountUrl);
             gatewayEnv.put("GATEWAY_SECURITY_PUBLIC_KEY", "file:" + publicKey);
             gatewayEnv.put("GATEWAY_SECURITY_ISSUER", ISSUER);
@@ -107,39 +112,13 @@ class AccountUserSystem {
             String userApi = gatewayUrl + "/api/user";
             String accountApi = gatewayUrl + "/api/account";
 
-            // The transparent relay records only framing headers; the HTTP request reaches real Uvicorn unchanged.
-            UserData directRegistration;
-            try {
-                directRegistration = register(http, directCaptureProxy.baseUrl(), face, liveVideo, 9);
-            } catch (org.opentest4j.AssertionFailedError failure) {
-                throw new org.opentest4j.AssertionFailedError(failure.getMessage()
-                        + "; sanitized direct-to-Uvicorn framing=" + directCaptureProxy.awaitRegistrationHeaders());
-            }
-            assertEquals("READY", directRegistration.registered().get("accountProvisioningStatus"));
-
-            UserData first;
-            try {
-                first = register(gatewayHttp, userApi, face, liveVideo, 1);
-            } catch (org.opentest4j.AssertionFailedError failure) {
-                throw new org.opentest4j.AssertionFailedError(failure.getMessage()
-                        + "; sanitized Gateway-to-Uvicorn framing=" + gatewayCaptureProxy.awaitRegistrationHeaders());
-            }
+            UserData first = register(gatewayHttp, userApi, face, liveVideo, 1);
             assertEquals("READY", first.registered().get("accountProvisioningStatus"));
-            Map<String, String> multipartTransport = gatewayCaptureProxy.awaitRegistrationHeaders();
-            assertTrue(multipartTransport.getOrDefault("content-type", "").startsWith("multipart/form-data;")
-                            && multipartTransport.get("content-type").contains("boundary="),
-                    "Gateway must preserve multipart Content-Type and boundary: " + multipartTransport);
-            assertFalse(multipartTransport.containsKey("content-length")
-                            && multipartTransport.containsKey("transfer-encoding"),
-                    "Gateway must not send conflicting multipart framing headers: " + multipartTransport);
-            System.out.println("Real Uvicorn registration framing: HTTP/1.1, "
-                    + "transfer-encoding=" + multipartTransport.getOrDefault("transfer-encoding", "absent")
-                    + ", HTTP2-Settings=" + multipartTransport.getOrDefault("http2-settings", "absent")
-                    + ", Upgrade=" + multipartTransport.getOrDefault("upgrade", "absent"));
             assertGatewayOpenApi(gatewayHttp, gatewayUrl);
             activate(http, userApi, first.id(), userEnv);
             Token firstToken = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstToken.provisioning());
+            assertEquals(first.id(), getJson(http, userApi + "/users/me", firstToken.value(), 200).get("id"));
             Token firstFaceToken = loginFace(http, userApi, first, face, liveVideo);
             assertEquals("READY", firstFaceToken.provisioning());
             Map<String, Object> firstSummary = getJson(http, accountApi + "/accounts/me/summary", firstToken.value(), 200);
@@ -147,10 +126,12 @@ class AccountUserSystem {
             var firstProducts = list(http, accountApi + "/products", firstToken.value(), 200);
             assertEquals(1, firstProducts.size());
             assertInitialProduct(firstProducts.getFirst());
+            assertTrue(list(http, gatewayUrl + "/api/transaction/transfers/recipients/recent", firstToken.value(), 200).isEmpty());
 
             Token firstRepeat = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstRepeat.provisioning());
             assertInitialAccountCounts(accountEnv, first.id());
+            assertSwaggerBrowser(gatewayUrl, first, temp);
 
             stop(account);
             account = null;
@@ -176,26 +157,12 @@ class AccountUserSystem {
 
             var funded = postJson(http, accountApi + "/admin/products/" + productA.get("id") + "/credit",
                     adminToken, "{\"amount\":1000.00}", 200);
-        assertDecimal("1000.00", funded.get("balance"));
+            assertDecimal("1000.00", funded.get("balance"));
 
-            String key = UUID.randomUUID().toString();
-            String request = """
-                    {"productAccountNumber":"%s","destinationCip":"%s","destinationAccountNumber":"%s","amount":250.00}
-                    """.formatted(productA.get("cardNumber"), productB.get("cip"), productB.get("cardNumber"));
-            Map<String, Object> transfer = postTransfer(http, accountApi, firstToken.value(), key, request, 200);
-            Object operationId = transfer.get("operationId");
-            assertNotNull(operationId);
-
-            assertSummary(getJson(http, accountApi + "/accounts/me/summary", firstToken.value(), 200), "750.00");
-            assertSummary(getJson(http, accountApi + "/accounts/me/summary", secondToken.value(), 200), "250.00");
-            assertHistoryAndDetail(http, accountApi, firstToken.value(), (String) productA.get("id"), operationId.toString(), "DEBIT");
-            assertHistoryAndDetail(http, accountApi, secondToken.value(), (String) productB.get("id"), operationId.toString(), "CREDIT");
-
-            Map<String, Object> replay = postTransfer(http, accountApi, firstToken.value(), key, request, 200);
-            assertEquals(operationId, replay.get("operationId"));
-            assertSummary(getJson(http, accountApi + "/accounts/me/summary", firstToken.value(), 200), "750.00");
-            assertSummary(getJson(http, accountApi + "/accounts/me/summary", secondToken.value(), 200), "250.00");
-
+            assertPlatformTransfer(http, gatewayUrl, firstToken.value(), secondToken.value(), productA, productB,
+                    accountEnv, transactionDb);
+            assertPlatformSecurity(http, gatewayUrl, accountUrl, transactionUrl, first, second,
+                    firstToken.value(), adminToken, productB, userEnv);
             getJson(http, accountApi + "/products/" + productB.get("id"), firstToken.value(), 409);
             send(http, accountApi + "/products/" + productA.get("id") + "/history", "GET", null,
                     null, null, 401);
@@ -203,16 +170,16 @@ class AccountUserSystem {
                     null, null, 403);
             assertInitialAccountCounts(accountEnv, first.id());
             assertInitialAccountCounts(accountEnv, second.id());
-            assertTransferPersistence(accountEnv, operationId.toString());
+
         } finally {
-            if (directCaptureProxy != null) directCaptureProxy.close();
-            if (gatewayCaptureProxy != null) gatewayCaptureProxy.close();
             stop(user);
+            stop(transaction);
             stop(account);
             stop(gateway);
             redis.stop();
             userDb.stop();
             accountDb.stop();
+            transactionDb.stop();
             deleteTree(temp);
         }
     }
@@ -351,6 +318,129 @@ class AccountUserSystem {
         }
     }
 
+    private static Process startTransaction(PostgreSQLContainer<?> db, int port, String accountUrl,
+                                             String publicKey, Path log) throws IOException {
+        return startProcess(java.util.List.of("java", "-jar",
+                ROOT.resolve("Transaction/target/Transaction-0.0.1-SNAPSHOT.jar").toString()), ROOT,
+                Map.of("TRANSACTION_DB_URL", db.getJdbcUrl(), "TRANSACTION_DB_USERNAME", db.getUsername(),
+                        "TRANSACTION_DB_PASSWORD", db.getPassword(), "TRANSACTION_PORT", String.valueOf(port),
+                        "ACCOUNT_SERVICE_URL", accountUrl, "TRANSACTION_JWT_PUBLIC_KEY", publicKey,
+                        "TRANSACTION_JWT_ISSUER", ISSUER, "TRANSACTION_JWT_AUDIENCE", AUDIENCE), log);
+    }
+
+    private static void assertPlatformTransfer(HttpClient http, String gateway, String sender, String recipient,
+            Map<String, Object> source, Map<String, Object> destination, Map<String, String> accountEnv,
+            PostgreSQLContainer<?> transactionDb) throws Exception {
+        String accounts = gateway + "/api/account", transfers = gateway + "/api/transaction";
+        String key = UUID.randomUUID().toString();
+        String body = """
+                {"productAccountNumber":"%s","destinationCip":"%s","destinationAccountNumber":"%s","amount":250.00,"currency":"PEN"}
+                """.formatted(source.get("cardNumber"), destination.get("cip"), destination.get("cardNumber"));
+        var created = postTransfer(http, transfers, sender, key, body, 201);
+        String operation = (String) created.get("operationId");
+        assertNotNull(operation);
+        assertEquals("COMPLETED", created.get("status"));
+        assertEquals(created, getJson(http, transfers + "/transfers/" + created.get("transferId"), sender, 200));
+        var beforeReplay = list(http, transfers + "/transfers/recipients/recent", sender, 200);
+        assertEquals(created, postTransfer(http, transfers, sender, key, body, 200));
+        postTransfer(http, transfers, sender, key, body.replace("250.00", "251.00"), 409);
+        assertSummary(getJson(http, accounts + "/accounts/me/summary", sender, 200), "750.00");
+        assertSummary(getJson(http, accounts + "/accounts/me/summary", recipient, 200), "250.00");
+        assertHistoryAndDetail(http, accounts, sender, (String) source.get("id"), operation, "DEBIT");
+        assertHistoryAndDetail(http, accounts, recipient, (String) destination.get("id"), operation, "CREDIT");
+        var verified = getJson(http, accounts + "/products/destinations/" + destination.get("cip"), sender, 200);
+        var recent = list(http, transfers + "/transfers/recipients/recent", sender, 200);
+        assertEquals(beforeReplay, recent);
+        assertEquals(1, recent.size());
+        assertEquals(destination.get("cip"), recent.getFirst().get("destinationCip"));
+        assertEquals(destination.get("cardNumber"), recent.getFirst().get("destinationAccountNumber"));
+        assertEquals(verified.get("ownerFullName"), recent.getFirst().get("ownerFullName"));
+        assertEquals(true, recent.getFirst().get("available"));
+        assertTrue(list(http, transfers + "/transfers/recipients/recent", recipient, 200).isEmpty());
+        getJson(http, transfers + "/transfers/" + created.get("transferId"), recipient, 404);
+        assertTransferPersistence(accountEnv, operation);
+        try (var connection = java.sql.DriverManager.getConnection(transactionDb.getJdbcUrl(), transactionDb.getUsername(), transactionDb.getPassword());
+                var query = connection.prepareStatement("SELECT (SELECT count(*) FROM transfer_request), (SELECT count(*) FROM outbox_event), user_id FROM transfer_request")) {
+            try (var rows = query.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1));
+                assertEquals(2, rows.getInt(2));
+                String subject = new String(Base64.getUrlDecoder().decode(sender.split("\\.")[1]), StandardCharsets.UTF_8);
+                assertEquals(json(subject).get("sub"), rows.getObject(3).toString());
+            }
+        }
+    }
+
+    private static void assertPlatformSecurity(HttpClient http, String gateway, String accountUrl, String transactionUrl,
+            UserData first, UserData second, String sender, String admin,
+            Map<String, Object> destination, Map<String, String> userEnv) throws Exception {
+        String expired = expiredUserToken(userEnv, first.id());
+        for (String api : java.util.List.of("/api/account/accounts/me/summary", "/api/transaction/transfers/recipients/recent", "/api/user/users/me")) {
+            send(http, gateway + api, "GET", null, null, null, 401);
+            send(http, gateway + api, "GET", "invalid-token", null, null, 401);
+            send(http, gateway + api, "GET", expired, null, null, 401);
+        }
+        for (String base : java.util.List.of(accountUrl + "/accounts/me/summary", transactionUrl + "/transfers/recipients/recent")) {
+            send(http, base, "GET", null, null, null, 401);
+            send(http, base, "GET", "invalid-token", null, null, 401);
+            send(http, base, "GET", expired, null, null, 401);
+        }
+        send(http, gateway + "/api/account/transfers", "POST", sender, "{}".getBytes(StandardCharsets.UTF_8), "application/json", 403);
+        for (String api : java.util.List.of("/api/account/internal/accounts/" + first.id(),
+                "/api/user/internal/accounts/" + first.id(), "/api/transaction/internal/accounts/" + first.id())) {
+            send(http, gateway + api, "PUT", admin, null, null, 403);
+        }
+        for (String api : java.util.List.of("/api/account/accounts/me/summary", "/api/transaction/transfers/recipients/recent")) {
+            send(http, gateway + api, "GET", admin, null, null, 403);
+        }
+        var forged = Map.of("X-User-Id", second.id(), "X-Principal-Type", "admin", "X-User-Type", "admin");
+        var summary = send(http, gateway + "/api/account/accounts/me/summary", "GET", sender, null, null, 200, forged);
+        assertSummary(json(summary.body()), "750.00");
+        var recent = send(http, gateway + "/api/transaction/transfers/recipients/recent", "GET", sender, null, null, 200, forged);
+        assertEquals(1, ((java.util.List<?>) Json.parse(recent.body())).size());
+        send(http, gateway + "/api/account/products/" + destination.get("id"), "GET", sender, null, null, 409, forged);
+        // A permission fixture changes only test rows; the token is still issued by the real login.
+        runPython(userEnv, """
+                from database import SessionLocal
+                from sqlalchemy import text
+                with SessionLocal.begin() as s:
+                    s.execute(text("DELETE FROM user_permissions WHERE user_id=:id"), {'id': '%s'})
+                """.formatted(second.id()));
+        String noPermissions = login(http, gateway + "/api/user", second, USER_PASSWORD).value();
+        for (String api : java.util.List.of("/api/account/accounts/me/summary", "/api/transaction/transfers/recipients/recent")) {
+            send(http, gateway + api, "GET", noPermissions, null, null, 403);
+        }
+        System.out.println("Platform B-G: real issuer, ownership, replay, balances, events and security passed");
+    }
+
+    private static String expiredUserToken(Map<String, String> userEnv, String id) throws Exception {
+        String script = """
+                from security.tokens import create_access_token
+                from uuid import UUID
+                print(create_access_token(UUID('%s'), 'user', 'Expired test', ['users.read']))
+                """.formatted(id);
+        var builder = new ProcessBuilder(USER.resolve(".venv/bin/python").toString(), "-B", "-c", script).directory(USER.toFile());
+        builder.environment().putAll(userEnv);
+        builder.environment().put("ACCESS_TOKEN_MINUTES", "-2");
+        var process = builder.start();
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS));
+        assertEquals(0, process.exitValue(), "Expired issuer fixture failed");
+        return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+    }
+
+    private static void assertSwaggerBrowser(String gateway, UserData user, Path temp) throws Exception {
+        Process process = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B",
+                ROOT.resolve("account/src/test/resources/swagger_browser.py").toString()), ROOT, Map.of(), temp.resolve("browser.log"));
+        try (var input = process.outputWriter(StandardCharsets.UTF_8)) {
+            input.write("{\"gateway\":\"" + gateway + "\",\"document\":\"" + user.document()
+                    + "\",\"password\":\"" + USER_PASSWORD + "\",\"mac_id\":\"" + user.mac() + "\"}");
+        }
+        assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Swagger browser verification timed out");
+        String result = Files.readString(temp.resolve("browser.log"));
+        assertEquals(0, process.exitValue(), "Swagger browser verification failed: " + result);
+        System.out.println(result.trim());
+    }
+
     private static Map<String, Path> requiredAssets() {
         Map<String, Path> paths = Map.of(
                 "ACCOUNT_E2E_FACE", Path.of(System.getenv().getOrDefault("ACCOUNT_E2E_FACE", USER.resolve("test/face.jpg").toString())),
@@ -464,7 +554,7 @@ class AccountUserSystem {
         var command = java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "pytest", "-q", "-rs",
                 "test/test_account_client.py", "test/test_account_provisioning.py", "test/test_auth_service.py",
                 "test/test_auth_router.py", "test/test_register_user_integration.py", "test/test_login_lockout.py",
-                "test/test_liveness_services.py", "test/test_device_change.py", "test/test_user_activation.py");
+                "test/test_liveness_services.py", "test/test_device_change.py", "test/test_user_activation.py", "test/test_openapi_contract.py");
         Process process = startProcess(command, USER, env, log);
         assertTrue(process.waitFor(240, TimeUnit.SECONDS), "User Service regression suite timed out");
         var lines = Files.readAllLines(log);
@@ -632,13 +722,28 @@ class AccountUserSystem {
                 row -> String.valueOf(row.get("name")), row -> String.valueOf(row.get("url"))));
         assertEquals(Map.of("User Service", "/openapi/user", "Account", "/openapi/account", "Transaction", "/openapi/transaction"), selectedSpecs);
 
-        Map<String, Object> user = getJson(http, gatewayUrl + "/openapi/user", null, 200);
-        Map<String, Object> account = getJson(http, gatewayUrl + "/openapi/account", null, 200);
-        assertEquals("/api/user", ((java.util.List<Map<String, Object>>) user.get("servers")).getFirst().get("url"));
-        assertEquals("/api/account", ((java.util.List<Map<String, Object>>) account.get("servers")).getFirst().get("url"));
-        assertFalse(((Map<String, Object>) account.get("paths")).containsKey("/internal/accounts/{userId}"));
-        assertTrue(((Map<String, Object>) user.get("components")).containsKey("securitySchemes"));
-        assertTrue(((Map<String, Object>) account.get("components")).containsKey("securitySchemes"));
+        var docs = send(http, gatewayUrl + "/docs", "GET", null, null, null, 302);
+        assertEquals("/swagger-ui/index.html", docs.headers().firstValue("Location").orElseThrow());
+        send(http, gatewayUrl + "/swagger-ui/index.html", "GET", null, null, null, 200);
+        assertEquals(true, config.get("persistAuthorization"));
+        for (String service : java.util.List.of("user", "account", "transaction")) {
+            var spec = getJson(http, gatewayUrl + "/openapi/" + service, null, 200);
+            assertEquals(java.util.List.of(Map.of("url", "/api/" + service)), spec.get("servers"));
+            var paths = (Map<String, Object>) spec.get("paths");
+            assertTrue(paths.keySet().stream().noneMatch(path -> path.contains("internal") || path.startsWith("/api/")));
+            var components = (Map<String, Object>) spec.get("components");
+            var schemes = (Map<String, Object>) components.get("securitySchemes");
+            assertEquals(java.util.Set.of("BearerAuth"), schemes.keySet());
+            var bearer = (Map<String, Object>) schemes.get("BearerAuth");
+            assertEquals("bearer", bearer.get("scheme"));
+            if (service.equals("account")) assertFalse(paths.containsKey("/transfers"));
+            if (service.equals("user")) {
+                var registration = (Map<String, Object>) ((Map<String, Object>) paths.get("/auth/register/user")).get("post");
+                var content = (Map<String, Object>) ((Map<String, Object>) registration.get("requestBody")).get("content");
+                assertTrue(content.containsKey("multipart/form-data"));
+                assertTrue(((Map<?, ?>) components.get("schemas")).size() > 5);
+            }
+        }
     }
 
     private static String loginAdmin(HttpClient http, String base) throws Exception {

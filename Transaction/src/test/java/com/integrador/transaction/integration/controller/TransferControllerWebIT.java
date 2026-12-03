@@ -87,4 +87,52 @@ class TransferControllerWebIT {
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(coordinator);
     }
+
+    @Test
+    void recentDefaultsFieldsAndAuthenticatedOwnerIgnoreForgedHeaders() throws Exception {
+        UUID owner = UUID.randomUUID();
+        String token = TestAuth.token(owner, false);
+        var recent = new com.integrador.transaction.dto.RecentRecipient(
+                "33333333333333333333", "2222222222222222", "Sergio Pérez",
+                java.time.Instant.parse("2026-12-02T18:30:00Z"), true);
+        org.mockito.Mockito.when(coordinator.recentRecipients(owner, 10, token)).thenReturn(java.util.List.of(recent));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transfers/recipients/recent")
+                .header("Authorization", "Bearer " + token).header("X-User-Id", UUID.randomUUID())
+                .header("X-Principal-Type", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().json(json.writeValueAsString(java.util.List.of(recent))));
+        org.mockito.Mockito.verify(coordinator).recentRecipients(owner, 10, token);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 20})
+    void recentAcceptsLimitsAndEmptyList(int limit) throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transfers/recipients/recent")
+                .param("limit", String.valueOf(limit)).header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().json("[]"));
+        org.mockito.Mockito.verify(coordinator).recentRecipients(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(limit), org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "21", "-1", "abc"})
+    void recentRejectsInvalidLimit(String limit) throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transfers/recipients/recent")
+                .param("limit", limit).header("Authorization", bearer)).andExpect(status().isBadRequest());
+        verifyNoInteractions(coordinator);
+    }
+
+    @Test
+    void recentRequiresUserAndReadPermission() throws Exception {
+        var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transfers/recipients/recent");
+        mvc.perform(get).andExpect(status().isUnauthorized());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transfers/recipients/recent")
+                .header("Authorization", "Bearer " + TestAuth.token(UUID.randomUUID(), true)))
+                .andExpect(status().isForbidden());
+        String noRead = TestAuth.token(UUID.randomUUID(), "user", java.util.List.of("users.update"), java.util.Map.of(), TestAuth.KEYS);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transfers/recipients/recent")
+                .header("Authorization", "Bearer " + noRead)).andExpect(status().isForbidden());
+        verifyNoInteractions(coordinator);
+    }
 }

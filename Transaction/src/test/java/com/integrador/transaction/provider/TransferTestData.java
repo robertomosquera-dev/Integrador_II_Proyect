@@ -16,4 +16,13 @@ public final class TransferTestData {
                 "PEN",
                 description);
     }
+
+    public static com.integrador.transaction.dto.RecentRecipientProjection recent(
+            String cip, String number, java.time.Instant time) {
+        return new com.integrador.transaction.dto.RecentRecipientProjection() {
+            public String getDestinationCip() { return cip; }
+            public String getDestinationAccountNumber() { return number; }
+            public java.time.Instant getLastTransferAt() { return time; }
+        };
+    }
 }

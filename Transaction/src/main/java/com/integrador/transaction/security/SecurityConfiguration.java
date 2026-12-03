@@ -22,7 +22,7 @@ public class SecurityConfiguration {
                                         .permitAll()
                                         .requestMatchers(HttpMethod.GET, "/v3/api-docs")
                                         .permitAll()
-                                        .requestMatchers(HttpMethod.GET, "/transfers/*")
+                                        .requestMatchers(HttpMethod.GET, "/transfers/*", "/transfers/recipients/recent")
                                         .access(user("users.read"))
                                         .requestMatchers(
                                                 HttpMethod.POST, "/transfers", "/transfers/*/retry")

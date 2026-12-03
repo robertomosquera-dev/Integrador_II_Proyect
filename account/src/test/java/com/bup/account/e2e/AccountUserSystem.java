@@ -319,7 +319,17 @@ class AccountUserSystem {
             String operation = (String) created.get("operationId");
             assertNotNull(operation);
             assertEquals("COMPLETED", created.get("status"));
+            var verifiedDestination = getJson(http, accounts + "/products/destinations/" + dest.get("cip"), sender, 200);
+            var recent = list(http, transfers + "/transfers/recipients/recent", sender, 200);
+            assertEquals(1, recent.size());
+            assertEquals(dest.get("cip"), recent.getFirst().get("destinationCip"));
+            assertEquals(dest.get("cardNumber"), recent.getFirst().get("destinationAccountNumber"));
+            assertEquals(verifiedDestination.get("ownerFullName"), recent.getFirst().get("ownerFullName"));
+            assertNotNull(recent.getFirst().get("ownerFullName"));
+            assertEquals(true, recent.getFirst().get("available"));
+            assertNotNull(recent.getFirst().get("lastTransferAt"));
             assertEquals(created, postTransfer(http, transfers, sender, key, body, 200));
+            assertEquals(recent, list(http, transfers + "/transfers/recipients/recent", sender, 200));
             assertEquals(
                     created,
                     getJson(

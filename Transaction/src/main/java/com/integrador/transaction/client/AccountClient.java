@@ -14,11 +14,13 @@ import java.net.http.*;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Optional;
 
 @Component
 public class AccountClient {
     private final HttpClient http;
     private final URI transfers;
+    private final URI destinations;
     private final Duration timeout;
     private final ObjectMapper mapper;
 
@@ -29,12 +31,39 @@ public class AccountClient {
             @Value("${transaction.account.read-timeout}") Duration timeout) {
         this.mapper = mapper;
         this.transfers = URI.create(url.replaceAll("/+$", "") + "/transfers");
+        this.destinations = URI.create(url.replaceAll("/+$", "") + "/products/destinations/");
         this.timeout = timeout;
         this.http =
                 HttpClient.newBuilder()
                         .version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(connect)
                         .build();
+    }
+
+    public Optional<DestinationProduct> findDestination(String cip, String bearer) {
+        var request = HttpRequest.newBuilder(destinations.resolve(cip))
+                .timeout(timeout)
+                .header("Authorization", "Bearer " + bearer)
+                .GET()
+                .build();
+        try {
+            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) return Optional.empty();
+            var destination = mapper.readValue(response.body(), DestinationProduct.class);
+            if (destination == null || destination.cip() == null
+                    || !destination.cip().matches("[0-9]{20}")
+                    || destination.destinationAccountNumber() == null
+                    || !destination.destinationAccountNumber().matches("[0-9]{16}")
+                    || destination.ownerFullName() == null || destination.ownerFullName().isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(destination);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (IOException | JacksonException unavailable) {
+            return Optional.empty();
+        }
     }
 
     public ExecutionResult execute(TransferView transfer, String bearer) {

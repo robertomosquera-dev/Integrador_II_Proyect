@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.util.UUID;
+import java.util.List;
 
 @RestController
 @RequestMapping("/transfers")
@@ -49,6 +50,15 @@ public class TransferController {
             @Valid @RequestBody TransferInput input) {
         var submitted = coordinator.submit(TransferPrincipal.subject(jwt), key, input, jwt.getTokenValue());
         return response(submitted.view(), submitted.created());
+    }
+
+    @ApiResponse(responseCode = "200", description = "Destinatarios recientes del usuario", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Límite fuera del rango 1 a 20")
+    @GetMapping("/recipients/recent")
+    public List<RecentRecipient> recentRecipients(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(20) int limit) {
+        return coordinator.recentRecipients(TransferPrincipal.subject(jwt), limit, jwt.getTokenValue());
     }
 
     @GetMapping("/{transferId}")

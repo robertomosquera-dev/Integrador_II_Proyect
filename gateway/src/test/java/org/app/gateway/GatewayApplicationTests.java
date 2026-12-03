@@ -95,10 +95,10 @@ class GatewayApplicationTests {
     @Test void stripsExternalPrefixAndPreservesQueryAuthorizationAndBody() throws Exception {
         byte[] body = "{\"amount\":12.50}".getBytes(StandardCharsets.UTF_8);
         String token = signedToken();
-        HttpResponse<byte[]> response = send("POST", "/api/account/transfers?source=mobile&expand=true", body,
+        HttpResponse<byte[]> response = send("POST", "/api/transaction/transfers?source=mobile&expand=true", body,
                 "application/json", token, true);
         assertEquals(202, response.statusCode());
-        Captured captured = accountLast.get();
+        Captured captured = transactionLast.get();
         assertEquals("/transfers?source=mobile&expand=true", captured.pathAndQuery());
         assertArrayEquals(body, captured.body());
         assertEquals("Bearer " + token, captured.header("Authorization"));
@@ -195,6 +195,21 @@ class GatewayApplicationTests {
         assertTrue(accountSpec.contains("\"servers\":[{\"url\":\"/api/account\"}]"), accountSpec);
         assertFalse(userSpec.contains("/internal/accounts"));
         assertFalse(accountSpec.contains("/internal/accounts"));
+    }
+
+    @Test void docsAliasAndAuthorizationPersistence() throws Exception {
+        var docs = send("GET", "/docs", new byte[0], null, null, false);
+        assertEquals(302, docs.statusCode());
+        assertEquals("/swagger-ui/index.html", docs.headers().firstValue("Location").orElseThrow());
+        String config = new String(send("GET", "/v3/api-docs/swagger-config", new byte[0], null, null, false).body(), StandardCharsets.UTF_8);
+        assertTrue(config.contains("\"persistAuthorization\":true"));
+    }
+
+    @Test void blocksDirectAccountExecutionWithoutCallingUpstream() throws Exception {
+        accountLast.set(null);
+        assertEquals(403, send("POST", "/api/account/transfers", "{}".getBytes(StandardCharsets.UTF_8),
+                "application/json", signedToken(), false).statusCode());
+        assertNull(accountLast.get());
     }
 
     private HttpResponse<byte[]> send(String method, String path, byte[] body, String contentType,

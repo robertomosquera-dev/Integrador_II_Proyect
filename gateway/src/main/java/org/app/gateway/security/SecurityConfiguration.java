@@ -23,6 +23,9 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/internal/**", "/api/user/internal/**", "/api/account/internal/**", "/api/transaction/internal/**")
                         .denyAll()
+                        .requestMatchers(HttpMethod.POST, "/api/account/transfers", "/api/account/transfers/")
+                        .denyAll()
+                        .requestMatchers(HttpMethod.GET, "/docs").permitAll()
                         .requestMatchers("/openapi/user", "/openapi/account", "/openapi/transaction", "/swagger-ui/**", "/swagger-ui.html",
                                 "/v3/api-docs/swagger-config", "/webjars/**")
                         .permitAll()

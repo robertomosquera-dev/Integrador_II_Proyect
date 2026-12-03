@@ -80,6 +80,7 @@ server:
 springdoc:
   swagger-ui:
     disable-swagger-default-url: true
+    persist-authorization: true
     urls:
       - name: User Service
         url: /openapi/user

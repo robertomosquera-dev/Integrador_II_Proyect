@@ -1,0 +1,16 @@
+package com.integrador.transaction.config;
+import io.swagger.v3.oas.annotations.OpenAPIDefinition;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.security.*;
+import io.swagger.v3.oas.annotations.servers.Server;
+import org.springframework.context.annotation.Configuration;
+@Configuration
+@OpenAPIDefinition(
+        servers = @Server(url = "/api/transaction"),
+        security = @SecurityRequirement(name = "BearerAuth"))
+@SecurityScheme(
+        name = "BearerAuth",
+        type = SecuritySchemeType.HTTP,
+        scheme = "bearer",
+        bearerFormat = "JWT")
+public class OpenApiConfiguration {}

@@ -111,6 +111,12 @@ class UserService:
         ))
         notification_events.verification(self.repository.session, user.id, saved_code.id, "ACTIVATION", saved_code.code, saved_code.expires_at)
 
+    def list_users(self, page: int, size: int, query: str):
+        from .schemas import UserPage
+        rows, total = self.repository.find_page(page, size, query.strip())
+        return UserPage(content=[UserResponse.model_validate(row) for row in rows], page=page,
+                        size=size, totalElements=total, totalPages=(total + size - 1) // size)
+
     def get_user_by_id(
             self,
             user_id: UUID

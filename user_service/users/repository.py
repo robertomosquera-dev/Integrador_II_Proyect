@@ -1,5 +1,5 @@
 from uuid import UUID
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, func, or_
 from sqlalchemy.orm import Session
 from users.models import CodeType, UserEntity, UserCodeVerificationEntity
 
@@ -27,6 +27,21 @@ class UserRepository:
     def find_by_mac(self, mac:str) -> UserEntity | None:
         statement = select(UserEntity).where(UserEntity.mac_address == mac)
         return self.session.execute(statement).scalars().one_or_none()
+
+    def find_page(self, page: int, size: int, query: str):
+        filters = []
+        if query:
+            escaped = query.replace('!', '!!').replace('%', '!%').replace('_', '!_')
+            pattern = '%' + escaped + '%'
+            filters.append(or_(
+                func.concat(UserEntity.names, ' ', UserEntity.surnames).ilike(pattern, escape='!'),
+                UserEntity.document.ilike(pattern, escape='!'),
+                UserEntity.email.ilike(pattern, escape='!')))
+        total = self.session.scalar(select(func.count()).select_from(UserEntity).where(*filters))
+        rows = self.session.scalars(select(UserEntity).where(*filters)
+            .order_by(UserEntity.created_at.desc(), UserEntity.id.asc())
+            .offset(page * size).limit(size)).all()
+        return rows, total
 
 
 class CodeRepository:

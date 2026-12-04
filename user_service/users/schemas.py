@@ -91,3 +91,10 @@ class UserCode(BaseModel):
     code: str
     type: CodeType
     is_used:bool
+
+class UserPage(BaseModel):
+    content: list[UserResponse]
+    page: int
+    size: int
+    totalElements: int
+    totalPages: int

@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${TRANSACTION_DB_URL:jdbc:postgresql://postgres:5432/transaction}
+    username: ${TRANSACTION_DB_USERNAME:${DB_USER:root}}
+    password: ${TRANSACTION_DB_PASSWORD:${DB_PASSWORD:1134}}
+server:
+  port: ${TRANSACTION_PORT:8083}
+transaction:
+  security:
+    public-key: ${TRANSACTION_JWT_PUBLIC_KEY:${LOCAL_PUBLIC_KEY:file:/run/keys/public.pem}}
+    issuer: ${TRANSACTION_JWT_ISSUER:${ISSUER:user-service}}
+    audience: ${TRANSACTION_JWT_AUDIENCE:${AUDIENCE:user-api}}
+  account:
+    url: ${ACCOUNT_SERVICE_URL:http://account:8082}

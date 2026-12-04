@@ -1,25 +1,11 @@
 FROM amazoncorretto:21-alpine AS build
-LABEL authors="roberto"
+WORKDIR /src
+COPY .mvn/ .mvn/
+COPY mvnw pom.xml ./
+COPY src/main/ src/main/
+RUN --mount=type=cache,target=/root/.m2,sharing=shared ./mvnw -B -ntp -Dmaven.test.skip=true package
 
-WORKDIR /app
-
-COPY ./pom.xml .
-COPY ./mvnw .
-COPY ./.mvn ./.mvn
-
-RUN chmod +x ./mvnw
-RUN ./mvnw dependency:go-offline -B
-
-COPY ./src ./src
-RUN ./mvnw clean package -DskipTests -B
-
-# ---- Etapa final (imagen liviana) ----
 FROM amazoncorretto:21-alpine
-
 WORKDIR /app
-
-COPY --from=build /app/target/*.jar app.jar
-
-EXPOSE 8082
-
-ENTRYPOINT ["java", "-jar", "app.jar"]
+COPY --from=build /src/target/*.jar /app/service.jar
+ENTRYPOINT ["java", "-jar", "/app/service.jar"]

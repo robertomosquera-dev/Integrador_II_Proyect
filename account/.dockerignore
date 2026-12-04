@@ -1,19 +1,7 @@
-# Build artifacts
-target/
-
-# IDE files
-.idea/
-
-# Git metadata
-.git/
-.gitattributes
-
-# Custom directories
-.junie/
-
-# Docker files
-Dockerfile
-.dockerignore
-
-# Development configurations
-src/main/resources/application-dev.yml
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/
+src/*
+!src/main/

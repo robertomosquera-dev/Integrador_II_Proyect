@@ -1,0 +1,279 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+    - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 10s
+      timeout: 5s
+      retries: 3
+  kafka:
+    image: apache/kafka:3.7.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: 10000
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+    - kafka_data:/tmp/kraft-combined-logs
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list >/dev/null 2>&1
+      interval: 10s
+      timeout: 10s
+      retries: 12
+  kafka-topics:
+    image: apache/kafka:3.7.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint:
+    - /bin/bash
+    - /topics.sh
+    volumes:
+    - ./Services/kafka-topics.sh:/topics.sh:ro
+    restart: 'no'
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    restart: unless-stopped
+    ports:
+    - 127.0.0.1:${KAFKA_UI_PORT:-7070}:8080
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local-bank
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8080/actuator/health
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: '1134'
+    volumes:
+    - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U root -d postgres
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+  db-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: '1134'
+    volumes:
+    - ./Services/db-init.sql:/init.sql:ro
+    command:
+    - psql
+    - -h
+    - postgres
+    - -U
+    - root
+    - -d
+    - postgres
+    - -v
+    - ON_ERROR_STOP=1
+    - -f
+    - /init.sql
+  user-service:
+    image: ${COMPOSE_PROJECT_NAME}-user:local
+    build: ./user_service
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+      ACCOUNT_BASE_URL: http://account:8082
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      redis:
+        condition: service_healthy
+      account:
+        condition: service_healthy
+      user-migrate:
+        condition: service_completed_successfully
+      kafka-topics:
+        condition: service_completed_successfully
+    volumes:
+    - ./user_service/keys:/app/keys:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=4)"
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+  user-migrate:
+    image: ${COMPOSE_PROJECT_NAME}-user:local
+    pull_policy: never
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+      ACCOUNT_BASE_URL: http://account:8082
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    command:
+    - sh
+    - -ec
+    - python -m alembic upgrade head && python -c "from database import engine; from pathlib import Path; c=engine.raw_connection();
+      c.cursor().execute(Path('/seed.sql').read_text()); c.commit(); c.close()"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    volumes:
+    - ./Services/development-permissions.sql:/seed.sql:ro
+  user-relay:
+    image: ${COMPOSE_PROJECT_NAME}-user:local
+    pull_policy: never
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+      ACCOUNT_BASE_URL: http://account:8082
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    command:
+    - python
+    - -m
+    - notifications.relay
+    depends_on:
+      user-migrate:
+        condition: service_completed_successfully
+      kafka-topics:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - python -c "from database import engine; from sqlalchemy import text; import socket; engine.connect().execute(text('select
+        1')); socket.create_connection(('kafka',29092),3).close()"
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+  account:
+    build: ./account
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      kafka-topics:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8082/v3/api-docs
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+    volumes:
+    - ./user_service/keys/public.pem:/run/keys/public.pem:ro
+  transaction:
+    build: ./Transaction
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8083/v3/api-docs
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+    volumes:
+    - ./user_service/keys/public.pem:/run/keys/public.pem:ro
+  notification:
+    build: ./notification
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      user-service:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      kafka-topics:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -S -O /dev/null http://127.0.0.1:8086/v3/api-docs 2>&1 | grep -q '401 Unauthorized'
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+  gateway:
+    build: ./gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      USER_SERVICE_URL: http://user-service:8000
+      ACCOUNT_SERVICE_URL: http://account:8082
+      TRANSACTION_SERVICE_URL: http://transaction:8083
+    depends_on:
+      user-service:
+        condition: service_healthy
+      account:
+        condition: service_healthy
+      transaction:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1:8080/admin/
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+    volumes:
+    - ./user_service/keys/public.pem:/run/keys/public.pem:ro
+    ports:
+    - 127.0.0.1:${GATEWAY_PORT:-8080}:8080
+  frontend:
+    build:
+      context: ./gateway/src/main/resources/static/admin
+      dockerfile: ../../../../../../Services/frontend/Dockerfile
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - wget -q -O /dev/null http://127.0.0.1/admin/
+      interval: 10s
+      timeout: 8s
+      retries: 20
+      start_period: 10s
+volumes:
+  pg_data: {}
+  redis_data: {}
+  kafka_data: {}

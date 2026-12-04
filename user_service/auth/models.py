@@ -22,4 +22,5 @@ class DeviceChangeRequest(Base):
     code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     credential_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     code_hash: Mapped[str | None] = mapped_column(String(255))
+    notification_generation: Mapped[UUID | None] = mapped_column(Uuid, index=True, unique=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)

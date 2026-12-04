@@ -26,6 +26,8 @@ public record TransferCompletedEvent(
         String eventType,
         int eventVersion,
         UUID operationId,
-        UUID userId
+        UUID userId,
+        java.time.Instant occurredAt,
+        UUID correlationId
 ) {
 }

@@ -212,6 +212,11 @@ class GatewayApplicationTests {
         assertNull(accountLast.get());
     }
 
+    @Test void notificationSendingAndInternalLookupAreNeverPublic() throws Exception {
+        assertEquals(403,send("POST","/api/notification/notifications/welcome",new byte[0],null,signedToken(),false).statusCode());
+        assertEquals(403,send("GET","/api/user/internal/notifications/recipients/"+UUID.randomUUID(),new byte[0],null,signedToken(),false).statusCode());
+    }
+
     private HttpResponse<byte[]> send(String method, String path, byte[] body, String contentType,
                                      String token, boolean externalHeaders) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gatewayPort + path))

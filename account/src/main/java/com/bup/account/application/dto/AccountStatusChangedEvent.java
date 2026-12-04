@@ -24,6 +24,8 @@ public record AccountStatusChangedEvent(
         String eventType,
         int eventVersion,
         UUID accountId,
-        UUID userId
+        UUID userId,
+        java.time.Instant occurredAt,
+        UUID correlationId
 ) {
 }

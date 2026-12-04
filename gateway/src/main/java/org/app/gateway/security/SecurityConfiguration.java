@@ -21,7 +21,7 @@ public class SecurityConfiguration {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/internal/**", "/api/user/internal/**", "/api/account/internal/**", "/api/transaction/internal/**")
+                        .requestMatchers("/internal/**", "/api/notification/**", "/openapi/notification", "/api/user/internal/**", "/api/account/internal/**", "/api/transaction/internal/**")
                         .denyAll()
                         .requestMatchers(HttpMethod.POST, "/api/account/transfers", "/api/account/transfers/")
                         .denyAll()

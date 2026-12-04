@@ -2,7 +2,8 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
+from notifications import events as notification_events
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -85,7 +86,10 @@ class DeviceChangeService:
         request.code_hash = verifier
         request.code_expires_at = min(now + timedelta(minutes=5), request.expires_at)
         request.status = 'awaiting_verification'
+        request.notification_generation = uuid4()
         self.repository.save(request)
+        notification_events.verification(self.repository.session, user.id, request.notification_generation,
+                                         'DEVICE_CHANGE', code, request.code_expires_at)
         body = {'status': 'awaiting_verification'}
         if expose:
             body['development_code'] = code

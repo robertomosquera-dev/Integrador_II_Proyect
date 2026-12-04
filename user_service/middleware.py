@@ -50,6 +50,9 @@ async def handle_token(
         and re.fullmatch(r"/auth/users/[^/]+/activation-code", request.url.path)
     ):
         return await call_next(request)
+    if request.url.path.startswith("/internal/notifications/"):
+        # This router validates its independent service credential, including pre-login users.
+        return await call_next(request)
     authorization = request.headers.get("Authorization","")
     schema , _ , token = authorization.partition(" ")
     token = token.strip()
@@ -82,8 +85,8 @@ async def handle_errors(
             status_code=e.status_code,
             content=error.model_dump()
         )
-    except Exception:
-        log.exception("Error inesperado al procesar la petición")
+    except Exception as error:
+        log.error("Error interno de petición (%s)", type(error).__name__)
 
         response = ErrorResponse(
             code=500,

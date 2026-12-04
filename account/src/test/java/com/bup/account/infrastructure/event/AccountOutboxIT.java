@@ -56,7 +56,7 @@ class AccountOutboxIT {
         UUID eventId = jdbc.queryForObject("SELECT id FROM account_event_outbox", UUID.class);
         String payload = jdbc.queryForObject("SELECT payload::text FROM account_event_outbox", String.class);
         assertThat(payload).contains(eventId.toString(), "\"userName\": \"Owner\"",
-                "\"eventVersion\": 1");
+                "\"eventVersion\": 2");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM account_status_history", Long.class))
                 .isEqualTo(1);
 

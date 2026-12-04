@@ -1,4 +1,14 @@
 import os
+import logging
+class _RedactAccessQuery(logging.Filter):
+    def filter(self, record):
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            args = list(record.args)
+            args[2] = str(args[2]).partition('?')[0]
+            record.args = tuple(args)
+        return True
+logging.getLogger('uvicorn.access').addFilter(_RedactAccessQuery())
+
 
 from fastapi import FastAPI
 from admins.router import router as admin_router
@@ -8,7 +18,9 @@ from users.router import router as user_router
 from middleware import handle_errors, handle_token
 from fastapi.middleware.cors import CORSMiddleware
 from cache import lifespan
+from notifications.router import router as notification_internal_router
 app = FastAPI(lifespan=lifespan)
+app.include_router(notification_internal_router)
 
 
 

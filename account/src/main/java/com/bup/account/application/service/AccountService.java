@@ -219,7 +219,7 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
 
         recordStatusChange(account, previousStatus, request.status(), request.reason(), currentAdminId);
 
-        publishStatusChanged(account, email, previousStatus, request.status(), request.reason());
+        publishStatusChanged(account, null, previousStatus, request.status(), request.reason());
 
         return StatusChangeResponse.builder()
                 .message("Estado de la cuenta actualizado a " + request.status())
@@ -244,9 +244,11 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
                 .reason(reason)
                 .eventId(UUID.randomUUID())
                 .eventType("ACCOUNT_STATUS_CHANGED")
-                .eventVersion(1)
+                .eventVersion(2)
                 .accountId(account.getId())
                 .userId(account.getUserId())
+                .occurredAt(java.time.Instant.now())
+                .correlationId(account.getId())
                 .build());
     }
 

@@ -5,6 +5,8 @@ from logging.config import fileConfig
 from alembic import context
 
 from database import Base, engine
+from notifications.models import NotificationOutbox
+from auth.models import DeviceChangeRequest
 from users.models import UserEntity
 from permissions.models import PermissionEntity
 from admins.models import AdminEntity

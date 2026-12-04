@@ -1,3 +1,5 @@
+from notifications import events as notification_events
+from sqlalchemy import select
 from datetime import datetime,timezone,timedelta
 from uuid import UUID
 from .models import UserEntity, UserStatus, CodeType, UserCodeVerificationEntity
@@ -59,7 +61,7 @@ class UserService:
             )
         )
 
-        #Aqui se manda el evento del codigo
+        notification_events.verification(self.repository.session, saved_user.id, code.id, "ACTIVATION", code.code, code.expires_at)
 
         return UserResponse.model_validate(saved_user)
 
@@ -72,7 +74,7 @@ class UserService:
         if code.expires_at <= datetime.now(timezone.utc):
             raise ValueError("El codigo de verificacion a expirado")
 
-        user = self.repository.find_by_id(code.user_id)
+        user = self.repository.session.scalar(select(UserEntity).where(UserEntity.id == code.user_id).with_for_update())
 
         if user is None:
             raise ValueError("El usuario no existe")
@@ -88,6 +90,7 @@ class UserService:
         self.repository.save(user)
 
         self.code_repository.save(code)
+        notification_events.activated(self.repository.session, user.id, code.id)
 
         return True
 
@@ -102,11 +105,11 @@ class UserService:
             code = str(secrets.randbelow(90000) + 10000)
         self.code_repository.delete_activation_codes(user_id)
         code_data = UserCode(user_id=user_id, code=code, type=CodeType.VERIFIED, is_used=True)
-        self.code_repository.save(UserCodeVerificationEntity(
+        saved_code = self.code_repository.save(UserCodeVerificationEntity(
             **code_data.model_dump(),
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         ))
-        #Aqui se manda el evento del codigo
+        notification_events.verification(self.repository.session, user.id, saved_code.id, "ACTIVATION", saved_code.code, saved_code.expires_at)
 
     def get_user_by_id(
             self,

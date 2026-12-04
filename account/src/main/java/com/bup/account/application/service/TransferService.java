@@ -146,9 +146,11 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
                 .destination(destination.getCip())
                 .eventId(UUID.randomUUID())
                 .eventType("TRANSFER_COMPLETED")
-                .eventVersion(1)
+                .eventVersion(2)
                 .operationId(operationId)
                 .userId(currentUserPort.getCurrentUserId())
+                .occurredAt(java.time.Instant.now())
+                .correlationId(operationId)
                 .build());
 
         return TransferResponse.builder()

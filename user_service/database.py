@@ -25,6 +25,6 @@ database_url = URL.create(
     drivername="postgresql+psycopg"
 )
 
-engine = create_engine(database_url,pool_pre_ping=True)
+engine = create_engine(database_url,pool_pre_ping=True,hide_parameters=True)
 
 SessionLocal = sessionmaker(bind=engine)

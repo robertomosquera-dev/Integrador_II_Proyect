@@ -107,4 +107,41 @@ class EmailServiceTest {
             server.stop(0);
         }
     }
+    @org.junit.jupiter.api.Test
+    void notificationReadsEnvironmentAndProviderErrorsDoNotExposeSecrets() throws Exception {
+        String secret = "private-test-sentinel";
+        var captured = new ArrayList<String>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/emails", exchange -> {
+            try (exchange) {
+                captured.add(exchange.getRequestHeaders().getFirst("Authorization"));
+                captured.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] response = ("provider echoed " + secret + " temporary-sensitive-content").getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(400, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            var properties = new HashMap<String, Object>();
+            properties.put("RESEND_API_KEY", secret);
+            properties.put("RESEND_FROM_EMAIL", "LlamaBank <notificaciones@rbcode.xyz>");
+            properties.put("RESEND_URL", "http://127.0.0.1:" + server.getAddress().getPort() + "/emails");
+            context.getEnvironment().getPropertySources().addFirst(
+                new org.springframework.core.env.SystemEnvironmentPropertySource("notification-env-test", properties));
+            context.getBeanFactory().setConversionService(org.springframework.boot.convert.ApplicationConversionService.getSharedInstance());
+            context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
+            context.register(EmailService.class);
+            context.refresh();
+            var error = assertThrows(RemoteServiceException.class, () -> context.getBean(EmailService.class)
+                .sendEmail("recipient@example.test", "Technical", "<p>Test</p>", "stable-key"));
+            assertEquals("RESEND_HTTP_400", error.getMessage());
+            assertFalse(error.toString().contains(secret));
+            assertFalse(error.toString().contains("temporary-sensitive-content"));
+            assertNull(error.getCause());
+            assertTrue(captured.get(0).equals("Bearer " + secret), "Configured credential reaches only the simulated provider");
+            assertTrue(captured.get(1).contains("LlamaBank <notificaciones@rbcode.xyz>"));
+        } finally { server.stop(0); }
+    }
+
 }

@@ -35,6 +35,7 @@ build/
 # Local credentials and private material
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 *.p12

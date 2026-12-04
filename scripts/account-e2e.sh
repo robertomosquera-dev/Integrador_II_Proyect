@@ -6,13 +6,33 @@ if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
   java_bin="$JAVA_HOME/bin/java"
   export PATH="$JAVA_HOME/bin:$PATH"
 fi
+# Only this explicitly requested mode reads Notification's private local configuration.
+if [[ "${1:-}" == "resend" ]]; then
+  if [[ "${NOTIFICATION_ALLOW_REAL_EMAIL:-}" != "1" ]]; then
+    echo "Define NOTIFICATION_ALLOW_REAL_EMAIL=1 para autorizar un solo correo técnico." >&2
+    exit 2
+  fi
+  if [[ -f "$ROOT/notification/.env.local" ]]; then
+    set -a
+    if ! source "$ROOT/notification/.env.local" >/dev/null 2>&1; then
+      echo "No se pudo cargar notification/.env.local; revisa su formato sin publicar su contenido." >&2
+      exit 2
+    fi
+    set +a
+  fi
+  for required in RESEND_API_KEY RESEND_FROM_EMAIL NOTIFICATION_TEST_RECIPIENT; do
+    if [[ -z "${!required:-}" ]]; then
+      echo "Falta $required en notification/.env.local o en el entorno de este comando." >&2
+      exit 2
+    fi
+  done
+  # This mode always targets Resend; local HTTP overrides belong to simulated tests only.
+  unset RESEND_URL
+  exec "$ROOT/notification/mvnw" -f "$ROOT/notification/pom.xml" -Dtest=RealResendAcceptanceIT test
+fi
 if ! "$java_bin" -version 2>&1 | grep -Eq 'version "25([.]|"|-)'; then
   echo "Gateway requiere el JDK 25 definido por gateway/pom.xml. Configura JAVA_HOME antes de ejecutar este script." >&2
   exit 2
-fi
-if [[ "${1:-}" == "resend" ]]; then
-  : "${NOTIFICATION_ALLOW_REAL_EMAIL:?Define NOTIFICATION_ALLOW_REAL_EMAIL=1 para autorizar un solo correo de prueba}"
-  exec "$ROOT/notification/mvnw" -f "$ROOT/notification/pom.xml" -Dtest=RealResendAcceptanceIT test
 fi
 if [[ "${1:-}" == "transaction" ]]; then
   for project in account gateway Transaction; do

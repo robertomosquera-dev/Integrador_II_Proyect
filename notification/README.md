@@ -75,3 +75,11 @@ Configuración externa: `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `
 `/docs`, `/scalar` y `/v3/api-docs` son operativos y requieren `X-Notification-Token`. Los endpoints manuales están ocultos del documento y requieren perfil dev, `notification.manual.enabled=true` y esa credencial. No se enrutan por Gateway ni deben usarse como alternativa productiva.
 
 Pruebas: `./mvnw test` ejecuta unitarias sin Docker; `./mvnw verify` añade *IT con PostgreSQL16 y apache/kafka:3.7.0 reales. La frontera Resend es la única simulada en las integraciones de entrega. El envío real es opt-in y limitado a un correo técnico: `NOTIFICATION_ALLOW_REAL_EMAIL=1 ../scripts/account-e2e.sh resend`, con las tres variables externas de proveedor/destinatario autorizadas. Si faltan, queda omitido. No acredita recepción en buzón.
+
+## Prueba manual con configuración local
+
+Copiar `.env.example` a `.env.local` (ignorado, permisos 600) y completar la clave y el buzón autorizado en un editor local. El remitente de ejemplo es `LlamaBank <notificaciones@rbcode.xyz>`. No poner claves en argumentos ni exportarlas a las terminales de los otros servicios.
+
+Desde la raíz: `NOTIFICATION_ALLOW_REAL_EMAIL=1 ./scripts/account-e2e.sh resend`. Solo ese modo carga automáticamente `notification/.env.local`; el archivo, si existe, tiene precedencia sobre las variables del entorno. Usa Java 21 o superior, elimina `RESEND_URL` y ejecuta una única prueba técnica dirigida a `NOTIFICATION_TEST_RECIPIENT`. No requiere DB/Kafka ni ejecuta registro, activación o transferencia. Las pruebas normales no cargan ese archivo y conservan su frontera HTTP simulada.
+
+Arranque manual de los seis procesos, requisitos pendientes y comprobaciones sin envío: [resend-manual-test.md](../docs/reports/resend-manual-test.md). No se verificó envío real ni recepción en buzón durante esta preparación.

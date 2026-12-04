@@ -9,7 +9,7 @@ export function el(tag, attributes = {}, ...children) {
   for (const child of children.flat()) if (child != null) node.append(child instanceof Node ? child : document.createTextNode(String(child)));
   return node;
 }
-export const message = () => el('p', { class: 'message', role: 'status', 'aria-live': 'polite' });
+export const message = id => el('p', { id, class: 'message', role: 'status', 'aria-live': 'polite' });
 export function show(node, text, error = false) { node.textContent = text; node.classList.toggle('error', error); }
 export function field(label, name, value = '', attributes = {}) {
   const input = el('input', { id: name, name, value, ...attributes });

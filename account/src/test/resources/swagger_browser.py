@@ -80,6 +80,15 @@ def main():
                     print("Swagger operation HTTP status: " + code)
                     raise AssertionError("Unexpected operation status")
 
+            if data.get("mode", "").startswith("admin"):
+                from admin_browser import exercise_admin
+                def phase(value):
+                    global PHASE
+                    PHASE = value
+                    print("Admin phase: " + value, flush=True)
+                exercise_admin(data, root, js, wait, request, phase)
+                return
+
             request(root + "/url", {"url": data["gateway"] + "/docs"})
             wait("return !!window.ui && !!document.querySelector('.download-url-wrapper select')")
             PHASE = "login"

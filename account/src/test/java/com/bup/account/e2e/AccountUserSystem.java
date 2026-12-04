@@ -39,6 +39,84 @@ class AccountUserSystem {
     private static final Pattern CARD = Pattern.compile("\\d{16}");
 
     @Test
+    void adminWeb() throws Exception {
+        Path temp=Files.createTempDirectory("admin-web-e2e-");
+        var accountDb=PostgreSqlTestConfiguration.newPostgresContainer();
+        var userDb=new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("user_service_test").withUsername("postgres").withPassword("user-test-only");
+        var redis=new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+        var kafka=new org.testcontainers.kafka.KafkaContainer("apache/kafka:3.7.0");
+        Process account=null,user=null,gateway=null;
+        try {
+            accountDb.start();userDb.start();redis.start();kafka.start();
+            Path privateKey=temp.resolve("private.pem"), publicKey=temp.resolve("public.pem");writeKeys(privateKey,publicKey);
+            String internal=UUID.randomUUID().toString();
+            var userEnv=userEnvironment(userDb,redis,privateKey,publicKey,internal);
+            runPython(userEnv,schemaAndPermissionSeed());
+            var regressionEnv=new HashMap<>(userEnv);regressionEnv.put("DB_NAME","user_service");
+            var tests=startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(),"-B","-m","pytest","-q","--tb=short","test/integration/test_admin_web.py","test/test_admin_service.py","test/test_admin_schemas.py","test/test_users_schemas.py"),USER,regressionEnv,temp.resolve("admin-regressions.log"));
+            assertTrue(tests.waitFor(90,TimeUnit.SECONDS));
+            String result=Files.readString(temp.resolve("admin-regressions.log"));
+            System.out.println(result.replaceAll("(?s)Captured.*", "[captured output omitted]"));
+            assertEquals(0,tests.exitValue(),"Admin backend regression failed");
+            runPython(userEnv, """
+                from database import SessionLocal
+                from users.models import UserEntity, UserStatus, DocumentType
+                from admins.models import AdminEntity, AdminPermissionEntity, AdminStatus
+                from permissions.models import PermissionEntity
+                from security.passwords import hash_password
+                from uuid import UUID,uuid4
+                from sqlalchemy import select
+                with SessionLocal.begin() as session:
+                    password=hash_password('E2eUserPassword123!')
+                    for index in range(1,24):
+                        session.add(UserEntity(id=UUID('10000000-0000-4000-8000-000000000001') if index==1 else uuid4(),
+                            names='<img src=x onerror=window.__adminXss=1>' if index==1 else 'Persona '+str(index),
+                            surnames='Panel', email='admin-web-target@example.com' if index==1 else 'admin-web-'+str(index)+'@example.com',
+                            document_type=DocumentType.DNI, document=str(90000000+index), phone='999999999',
+                            mac_address='admin-web-'+str(index), embedding=[0.0]*128, password_hash=password, status=UserStatus.ACTIVE))
+                    readonly=AdminEntity(names='Solo',surnames='Lectura',email='admin-web-readonly@example.com',password_hash=hash_password('E2eAdminPassword123!'),status=AdminStatus.ACTIVE)
+                    session.add(readonly);session.flush()
+                    permission=session.scalar(select(PermissionEntity).where(PermissionEntity.name=='admins.read'))
+                    session.add(AdminPermissionEntity(admin_id=readonly.id,permission_id=permission.id))
+                """);
+            int accountPort=freePort(),userPort=freePort(),gatewayPort=freePort();
+            var accountEnv=accountEnvironment(accountDb,internal,"file:"+publicKey);
+            accountEnv.put("KAFKA_BOOTSTRAP_SERVERS",kafka.getBootstrapServers());
+            accountEnv.put("ACCOUNT_PORT",Integer.toString(accountPort));accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED","false");
+            account=startAccount(accountEnv,temp.resolve("account.log"));
+            awaitHttp("http://127.0.0.1:"+accountPort+"/v3/api-docs",account);
+            userEnv.put("ACCOUNT_BASE_URL","http://127.0.0.1:"+accountPort);userEnv.put("USER_SERVICE_ROOT_PATH","/api/user");
+            user=startUser(userEnv,userPort,temp.resolve("user.log"));awaitHttp("http://127.0.0.1:"+userPort+"/docs",user);
+            var gatewayEnv=new HashMap<String,String>();
+            gatewayEnv.put("GATEWAY_PORT",Integer.toString(gatewayPort));gatewayEnv.put("USER_SERVICE_URL","http://127.0.0.1:"+userPort);
+            gatewayEnv.put("ACCOUNT_SERVICE_URL","http://127.0.0.1:"+accountPort);gatewayEnv.put("TRANSACTION_SERVICE_URL","http://127.0.0.1:1");
+            gatewayEnv.put("GATEWAY_SECURITY_PUBLIC_KEY","file:"+publicKey);gatewayEnv.put("GATEWAY_SECURITY_ISSUER",ISSUER);gatewayEnv.put("GATEWAY_SECURITY_AUDIENCE",AUDIENCE);
+            gateway=startGateway(gatewayEnv,temp.resolve("gateway.log"));String gatewayUrl="http://127.0.0.1:"+gatewayPort;
+            awaitHttp(gatewayUrl+"/docs",gateway);
+            var http=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();String target="10000000-0000-4000-8000-000000000001";
+            send(http,"http://127.0.0.1:"+accountPort+"/internal/accounts/"+target,"PUT",null,
+                "{\"ownerFullName\":\"Titular Panel\",\"email\":\"admin-web-target@example.com\"}".getBytes(StandardCharsets.UTF_8),"application/json",200,Map.of("X-Internal-Token",internal));
+            var browserData=new HashMap<String,Object>();browserData.put("gateway",gatewayUrl);browserData.put("mode","admin");
+            browserData.put("email",ADMIN_EMAIL);browserData.put("password",ADMIN_PASSWORD);browserData.put("userEmail","admin-web-target@example.com");
+            browserData.put("userPassword",USER_PASSWORD);browserData.put("readonlyEmail","admin-web-readonly@example.com");browserData.put("target",target);
+            browserData.put("expiredToken",expiredUserToken(userEnv,target));
+            runAdminBrowser(browserData,temp.resolve("admin-browser.log"));
+            String admin=loginAdmin(http,gatewayUrl+"/api/user");
+            var details=getJson(http,gatewayUrl+"/api/account/admin/users/"+target+"/account",admin,200);
+            var products=(java.util.List<Map<String,Object>>)details.get("products");
+            assertDecimal("13.3456",products.getFirst().get("balance"));
+            assertAdminLedger(accountDb);
+            stop(account);account=null;accountEnv.put("ACCOUNT_SANDBOX_CREDIT_ENABLED","false");
+            account=startAccount(accountEnv,temp.resolve("account-disabled.log"));awaitHttp("http://127.0.0.1:"+accountPort+"/v3/api-docs",account);
+            browserData.put("mode","admin-disabled");runAdminBrowser(browserData,temp.resolve("admin-disabled-browser.log"));
+            assertAdminLedger(accountDb);
+            System.out.println("Admin browser: real login, paginated users, edit/state, products, credit, ambiguity, permissions and disabled sandbox passed");
+        } finally {
+            stop(gateway);stop(user);stop(account);kafka.stop();redis.stop();userDb.stop();accountDb.stop();deleteTree(temp);
+        }
+    }
+
+    @Test
     void registration_recovery_and_transfer_over_real_http() throws Exception {
         Map<String, Path> assets = requiredAssets();
         Path face = assets.get("ACCOUNT_E2E_FACE");
@@ -676,6 +754,20 @@ class AccountUserSystem {
                     session.add_all([AdminPermissionEntity(admin_id=admin.id, permission_id=permissions[name].id)
                         for name in ('admins.read', 'users.status.manage')])
                 """;
+    }
+
+    private static void assertAdminLedger(PostgreSQLContainer<?> db) throws Exception {
+        try(var c=java.sql.DriverManager.getConnection(db.getJdbcUrl(),db.getUsername(),db.getPassword());var st=c.createStatement();var rows=st.executeQuery("select count(*) from account_movements")) {
+            rows.next();assertEquals(2,rows.getInt(1),"Each explicit credit must create exactly one movement");
+        }
+    }
+
+    private static void runAdminBrowser(Map<String,Object> data,Path log) throws Exception {
+        var p=startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(),"-B",ROOT.resolve("account/src/test/resources/swagger_browser.py").toString()),ROOT,Map.of(),log);
+        try(var input=p.outputWriter(StandardCharsets.UTF_8)){input.write(new tools.jackson.databind.ObjectMapper().writeValueAsString(data));}
+        assertTrue(p.waitFor(180,TimeUnit.SECONDS),"Administrative browser timed out");
+        String result=Files.readString(log);System.out.println(result.trim());
+        assertEquals(0,p.exitValue(),"Administrative browser failed; see safe phase metadata");
     }
 
     private static Process startAccount(Map<String, String> env, Path log) throws IOException {

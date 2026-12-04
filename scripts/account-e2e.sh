@@ -10,6 +10,10 @@ if ! "$java_bin" -version 2>&1 | grep -Eq 'version "25([.]|"|-)'; then
   echo "Gateway requiere el JDK 25 definido por gateway/pom.xml. Configura JAVA_HOME antes de ejecutar este script." >&2
   exit 2
 fi
+if [[ "${1:-}" == "resend" ]]; then
+  : "${NOTIFICATION_ALLOW_REAL_EMAIL:?Define NOTIFICATION_ALLOW_REAL_EMAIL=1 para autorizar un solo correo de prueba}"
+  exec "$ROOT/notification/mvnw" -f "$ROOT/notification/pom.xml" -Dtest=RealResendAcceptanceIT test
+fi
 if [[ "${1:-}" == "transaction" ]]; then
   for project in account gateway Transaction; do
     "$ROOT/$project/mvnw" -f "$ROOT/$project/pom.xml" -DskipTests package
@@ -43,4 +47,5 @@ fi
 "$ROOT/account/mvnw" -f "$ROOT/account/pom.xml" -DskipTests package
 "$ROOT/account/mvnw" -f "$ROOT/gateway/pom.xml" -DskipTests package
 "$ROOT/Transaction/mvnw" -f "$ROOT/Transaction/pom.xml" -DskipTests package
+"$ROOT/notification/mvnw" -f "$ROOT/notification/pom.xml" -DskipTests package
 "$ROOT/account/mvnw" -f "$ROOT/account/pom.xml" -Dtest=AccountUserSystem#registration_recovery_and_transfer_over_real_http test

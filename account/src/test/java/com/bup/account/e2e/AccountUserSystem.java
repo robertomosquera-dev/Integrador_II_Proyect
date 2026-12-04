@@ -51,6 +51,10 @@ class AccountUserSystem {
                 .withDatabaseName("user_service_test").withUsername("postgres").withPassword("user-test-only");
         GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
         var transactionDb = new PostgreSQLContainer<>("postgres:16-alpine");
+        var notificationDb = new PostgreSQLContainer<>("postgres:16-alpine");
+        var kafka = new org.testcontainers.kafka.KafkaContainer("apache/kafka:3.7.0");
+        ResendTestServer resend = null;
+        Process notification = null, relay = null;
         Process transaction = null;
         Process account = null;
         Process user = null;
@@ -59,12 +63,19 @@ class AccountUserSystem {
             accountDb.start();
             userDb.start();
             transactionDb.start();
+            notificationDb.start();
+            kafka.start();
+            createNotificationTopics(kafka.getBootstrapServers());
+            resend = new ResendTestServer();
             redis.start();
             Path privateKey = temp.resolve("user-private.pem");
             Path publicKey = temp.resolve("user-public.pem");
             writeKeys(privateKey, publicKey);
 
             Map<String, String> userEnv = userEnvironment(userDb, redis, privateKey, publicKey, internalToken);
+            String notificationToken = UUID.randomUUID().toString();
+            userEnv.put("NOTIFICATION_INTERNAL_TOKEN", notificationToken);
+            userEnv.put("KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers());
             runPython(userEnv, schemaAndPermissionSeed());
             Map<String, String> regressionEnv = new HashMap<>(userEnv);
             regressionEnv.put("DB_NAME", "user_service");
@@ -74,7 +85,8 @@ class AccountUserSystem {
             int accountPort = freePort();
             int userPort = freePort();
             accountEnv.put("ACCOUNT_PORT", Integer.toString(accountPort));
-            accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED", "false");
+            accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED", "true");
+            accountEnv.put("KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers());
             account = startAccount(accountEnv, temp.resolve("account.log"));
             awaitHttp("http://127.0.0.1:" + accountPort + "/v3/api-docs", account);
 
@@ -88,6 +100,10 @@ class AccountUserSystem {
 
             String userUrl = "http://127.0.0.1:" + userPort;
             String accountUrl = "http://127.0.0.1:" + accountPort;
+            relay = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "notifications.relay"), USER, userEnv, temp.resolve("user-relay.log"));
+            int notificationPort = freePort();
+            String notificationUrl = "http://127.0.0.1:" + notificationPort;
+            var notificationEnv = notificationEnvironment(notificationDb, notificationPort, kafka.getBootstrapServers(), userUrl, notificationToken, resend.url());
             int transactionPort = freePort();
             String transactionUrl = "http://127.0.0.1:" + transactionPort;
             transaction = startTransaction(transactionDb, transactionPort, accountUrl,
@@ -115,7 +131,22 @@ class AccountUserSystem {
             UserData first = register(gatewayHttp, userApi, face, liveVideo, 1);
             assertEquals("READY", first.registered().get("accountProvisioningStatus"));
             assertGatewayOpenApi(gatewayHttp, gatewayUrl);
-            activate(http, userApi, first.id(), userEnv);
+            // Restart the independent User relay after an intention is persisted while it is stopped.
+            stop(relay); relay = null;
+            // Keep Notification stopped until regeneration: the superseded generation must not be sent.
+            send(http, userApi + "/auth/users/" + first.id() + "/activation-code", "POST", null, null, null, 204);
+            try (var connection = java.sql.DriverManager.getConnection(userDb.getJdbcUrl(), userDb.getUsername(), userDb.getPassword());
+                 var statement = connection.prepareStatement("SELECT count(*) FROM user_notification_outbox WHERE user_id=? AND published_at IS NULL")) {
+                statement.setObject(1, UUID.fromString(first.id()));
+                try (var rows = statement.executeQuery()) { rows.next(); assertTrue(rows.getInt(1) > 0); }
+            }
+            relay = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "notifications.relay"), USER, userEnv, temp.resolve("user-relay-restarted.log"));
+            notification = startNotification(notificationEnv, temp.resolve("notification.log"));
+            awaitNotification(http, notificationUrl, notificationToken, notification);
+            activate(http, userApi, first.id(), userEnv, resend);
+            assertEquals(1, resend.matching(first.email(), "Tu código de verificación").size());
+            resend.await(first.email(), "Te damos la bienvenida a Banking Planning", 1);
+            assertNotificationCount(notificationDb, "status='SUPPRESSED' AND purpose='ACTIVATION' AND user_id='"+first.id()+"'", 1);
             Token firstToken = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstToken.provisioning());
             assertEquals(first.id(), getJson(http, userApi + "/users/me", firstToken.value(), 200).get("id"));
@@ -132,13 +163,16 @@ class AccountUserSystem {
             assertEquals("READY", firstRepeat.provisioning());
             assertInitialAccountCounts(accountEnv, first.id());
             assertSwaggerBrowser(gatewayUrl, first, temp);
+            first = assertDeviceNotification(http, userApi, first, userEnv, resend);
+            firstToken = login(http, userApi, first, USER_PASSWORD);
 
             stop(account);
             account = null;
             UserData second = register(http, userApi, face, liveVideo, 2);
             assertEquals("PENDING", second.registered().get("accountProvisioningStatus"));
             assertUserPersisted(userEnv, second.id());
-            activate(http, userApi, second.id(), userEnv);
+            activate(http, userApi, second.id(), userEnv, resend);
+            resend.await(second.email(), "Te damos la bienvenida a Banking Planning", 1);
 
             account = startAccount(accountEnv, temp.resolve("account-restarted.log"));
             awaitHttp("http://127.0.0.1:" + accountPort + "/v3/api-docs", account);
@@ -159,8 +193,21 @@ class AccountUserSystem {
                     adminToken, "{\"amount\":1000.00}", 200);
             assertDecimal("1000.00", funded.get("balance"));
 
+            stop(notification); notification = null;
+            kafka.getDockerClient().pauseContainerCmd(kafka.getContainerId()).exec();
+            try {
             assertPlatformTransfer(http, gatewayUrl, firstToken.value(), secondToken.value(), productA, productB,
                     accountEnv, transactionDb);
+            } finally { kafka.getDockerClient().unpauseContainerCmd(kafka.getContainerId()).exec(); }
+            notification = startNotification(notificationEnv, temp.resolve("notification-restarted.log"));
+            awaitNotification(http, notificationUrl, notificationToken, notification);
+            var financial = resend.await(first.email(), "Transferencia completada", 1);
+            assertTrue(financial.path("html").asString().contains("Operación:"));
+            String operationId = replayFinancialEvent(accountDb, kafka.getBootstrapServers());
+            assertTrue(financial.path("html").asString().contains(operationId));
+            Thread.sleep(1500);
+            assertEquals(1, resend.matching(first.email(), "Transferencia completada").size());
+            assertEquals(0, resend.matching(second.email(), "Transferencia completada").size());
             assertPlatformSecurity(http, gatewayUrl, accountUrl, transactionUrl, first, second,
                     firstToken.value(), adminToken, productB, userEnv);
             getJson(http, accountApi + "/products/" + productB.get("id"), firstToken.value(), 409);
@@ -170,8 +217,16 @@ class AccountUserSystem {
                     null, null, 403);
             assertInitialAccountCounts(accountEnv, first.id());
             assertInitialAccountCounts(accountEnv, second.id());
+            assertOwnerStateNotification(http, accountApi, adminToken, first, resend);
+            assertEquals(1, resend.matching(first.email(), "Te damos la bienvenida a Banking Planning").size());
+            assertEquals(0, resend.matching(ADMIN_EMAIL, "El estado de tu cuenta cambió").size());
+            send(http, gatewayUrl+"/api/notification/notifications/welcome", "POST", firstToken.value(), null, null, 403);
+            System.out.println("Notification A-G: real outbox/Kafka/inbox, canonical recipient, expiry generation, device, welcome, financial replay and restart passed; Resend frontier simulated");
 
         } finally {
+            stop(relay);
+            stop(notification);
+            if (resend != null) resend.close();
             stop(user);
             stop(transaction);
             stop(account);
@@ -180,6 +235,8 @@ class AccountUserSystem {
             userDb.stop();
             accountDb.stop();
             transactionDb.stop();
+            notificationDb.stop();
+            kafka.stop();
             deleteTree(temp);
         }
     }
@@ -316,6 +373,107 @@ class AccountUserSystem {
             stop(account);
             deleteTree(temp);
         }
+    }
+
+    private static void createNotificationTopics(String bootstrap)throws Exception {
+        try(var admin=org.apache.kafka.clients.admin.AdminClient.create(Map.of("bootstrap.servers",bootstrap))){
+            var topics=new java.util.ArrayList<org.apache.kafka.clients.admin.NewTopic>();
+            for(String name:java.util.List.of("transfer.events","account.status.changed","user.verification.requested","user.lifecycle.events"))
+                topics.add(new org.apache.kafka.clients.admin.NewTopic(name,name.startsWith("user.")?1:2,(short)1).configs(Map.of("retention.ms",name.equals("user.verification.requested")?"300000":"604800000")));
+            admin.createTopics(topics).all().get(20,TimeUnit.SECONDS);
+        }
+    }
+
+    private static Map<String,String> notificationEnvironment(PostgreSQLContainer<?> db,int port,String bootstrap,String userUrl,String token,String resendUrl){
+        var env=new HashMap<String,String>();
+        env.put("SPRING_DATASOURCE_URL",db.getJdbcUrl());env.put("SPRING_DATASOURCE_USERNAME",db.getUsername());env.put("SPRING_DATASOURCE_PASSWORD",db.getPassword());
+        env.put("NOTIFICATION_PORT",String.valueOf(port));env.put("KAFKA_BOOTSTRAP_SERVERS",bootstrap);env.put("USER_SERVICE_URL",userUrl);
+        env.put("NOTIFICATION_INTERNAL_TOKEN",token);env.put("RESEND_API_KEY","test-only");env.put("RESEND_FROM_EMAIL","sender@example.test");env.put("RESEND_URL",resendUrl);
+        env.put("NOTIFICATION_DELIVERY_POLL_MS","200");return env;
+    }
+
+    private static Process startNotification(Map<String,String> env,Path log)throws IOException{
+        return startProcess(java.util.List.of("java","-jar",ROOT.resolve("notification/target/notification-0.0.1-SNAPSHOT.jar").toString()),ROOT,env,log);
+    }
+
+    private static void awaitNotification(HttpClient http,String base,String token,Process process)throws Exception{
+        long until=System.nanoTime()+java.time.Duration.ofSeconds(90).toNanos();
+        while(System.nanoTime()<until){
+            assertTrue(process.isAlive(),"Notification process stopped during startup");
+            try{
+                var result=http.send(HttpRequest.newBuilder(URI.create(base+"/v3/api-docs")).header("X-Notification-Token",token)
+                    .timeout(java.time.Duration.ofSeconds(2)).GET().build(),HttpResponse.BodyHandlers.discarding());
+                if(result.statusCode()==200)return;
+            }catch(IOException unavailable){ }
+            Thread.sleep(200);
+        }
+        fail("Notification did not become ready");
+    }
+
+    private static void assertNotificationCount(PostgreSQLContainer<?> db,String predicate,int expected)throws Exception{
+        long until=System.nanoTime()+java.time.Duration.ofSeconds(45).toNanos();
+        while(System.nanoTime()<until){
+            try(var connection=java.sql.DriverManager.getConnection(db.getJdbcUrl(),db.getUsername(),db.getPassword());
+                var statement=connection.createStatement();var rows=statement.executeQuery("SELECT count(*) FROM notification_delivery WHERE "+predicate)){
+                rows.next();if(rows.getInt(1)==expected)return;
+            }
+            Thread.sleep(100);
+        }
+        fail("Expected durable notification state was not reached");
+    }
+
+    private static UserData assertDeviceNotification(HttpClient http,String base,UserData owner,Map<String,String> userEnv,ResendTestServer resend)throws Exception{
+        String device="notif-"+UUID.randomUUID();
+        var challenge=postJson(http,base+"/auth/login/credentials/user",null,
+            "{\"document\":\""+owner.document()+"\",\"password\":\""+USER_PASSWORD+"\",\"mac_id\":\""+device+"\"}",202);
+        String temporary=(String)challenge.get("temporary_credential");
+        postJson(http,base+"/auth/device-change/request",null,"{\"temporary_credential\":\""+temporary+"\"}",200);
+        resend.await(owner.email(),"Tu código de verificación",2);
+        var mail=resend.matching(owner.email(),"Tu código de verificación").stream()
+            .filter(n->n.path("html").asString().contains("Cambio de dispositivo")).findFirst().orElseThrow();
+        var matcher=Pattern.compile("class=\"bp-code\"[^>]*>([0-9]{6})<").matcher(mail.path("html").asString());
+        assertTrue(matcher.find(),"Device notification must contain the generated code (redacted)");
+        String code=matcher.group(1);
+        postJson(http,base+"/auth/device-change/confirm",null,"{\"temporary_credential\":\""+temporary+"\",\"code\":\""+code+"\"}",200);
+        return new UserData(owner.id(),owner.document(),owner.email(),device,owner.registered());
+    }
+
+    private static String replayFinancialEvent(PostgreSQLContainer<?> db,String bootstrap)throws Exception{
+        String payload;
+        try(var connection=java.sql.DriverManager.getConnection(db.getJdbcUrl(),db.getUsername(),db.getPassword());var statement=connection.createStatement();
+            var rows=statement.executeQuery("SELECT payload::text FROM account_event_outbox WHERE event_type='TRANSFER_COMPLETED'")){
+            assertTrue(rows.next());payload=rows.getString(1);
+        }
+        try(var producer=new org.apache.kafka.clients.producer.KafkaProducer<String,String>(Map.of(
+            "bootstrap.servers",bootstrap,"key.serializer",org.apache.kafka.common.serialization.StringSerializer.class,
+            "value.serializer",org.apache.kafka.common.serialization.StringSerializer.class,"acks","all"))){
+            producer.send(new org.apache.kafka.clients.producer.ProducerRecord<>("transfer.events","replay",payload)).get(15,TimeUnit.SECONDS);
+            var changed=new HashMap<String,Object>(json(payload));changed.put("eventId",UUID.randomUUID().toString());
+            var last=producer.send(new org.apache.kafka.clients.producer.ProducerRecord<>("transfer.events","replay",new tools.jackson.databind.ObjectMapper().writeValueAsString(changed))).get(15,TimeUnit.SECONDS);
+            awaitNotificationOffset(bootstrap,last.topic(),last.partition(),last.offset());
+        }
+        return (String)json(payload).get("operationId");
+    }
+
+    private static void awaitNotificationOffset(String bootstrap,String topic,int partition,long offset)throws Exception {
+        try(var admin=org.apache.kafka.clients.admin.AdminClient.create(Map.of("bootstrap.servers",bootstrap))){
+            long until=System.nanoTime()+java.time.Duration.ofSeconds(45).toNanos();
+            while(System.nanoTime()<until){
+                var offsets=admin.listConsumerGroupOffsets("notification").partitionsToOffsetAndMetadata().get(10,TimeUnit.SECONDS);
+                var committed=offsets.get(new org.apache.kafka.common.TopicPartition(topic,partition));
+                if(committed!=null&&committed.offset()>offset)return;
+                Thread.sleep(100);
+            }
+            fail("Notification did not durably acknowledge the replay");
+        }
+    }
+
+    private static void assertOwnerStateNotification(HttpClient http,String accounts,String admin,UserData owner,ResendTestServer resend)throws Exception{
+        var account=getJson(http,accounts+"/admin/users/"+owner.id()+"/account",admin,200);
+        send(http,accounts+"/admin/users/"+owner.id()+"/accounts/"+account.get("id")+"/status","PATCH",admin,
+            "{\"status\":\"SUSPENDED\",\"reason\":\"Integration test\"}".getBytes(StandardCharsets.UTF_8),"application/json",200,
+            Map.of("X-Account-Owner-Email",ADMIN_EMAIL));
+        resend.await(owner.email(),"El estado de tu cuenta cambió",1);
     }
 
     private static Process startTransaction(PostgreSQLContainer<?> db, int port, String accountUrl,
@@ -551,18 +709,20 @@ class AccountUserSystem {
     }
 
     private static void runUserRegressions(Map<String, String> env, Path log) throws Exception {
-        var command = java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "pytest", "-q", "-rs",
+        var command = java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "pytest", "-q", "-rs", "--color=no", "--tb=no", "--show-capture=no", "-p", "test.notification_test_reporting",
                 "test/test_account_client.py", "test/test_account_provisioning.py", "test/test_auth_service.py",
                 "test/test_auth_router.py", "test/test_register_user_integration.py", "test/test_login_lockout.py",
-                "test/test_liveness_services.py", "test/test_device_change.py", "test/test_user_activation.py", "test/test_openapi_contract.py");
+                "test/test_liveness_services.py", "test/test_device_change.py", "test/test_user_activation.py", "test/test_openapi_contract.py", "test/test_notification_outbox.py");
         Process process = startProcess(command, USER, env, log);
         assertTrue(process.waitFor(240, TimeUnit.SECONDS), "User Service regression suite timed out");
         var lines = Files.readAllLines(log);
-        String failed = lines.stream().filter(line -> line.startsWith("FAILED "))
-                .map(line -> line.substring("FAILED ".length()).split(" - ", 2)[0]).collect(java.util.stream.Collectors.joining(", "));
+        String failed = lines.stream().filter(line -> line.contains("FAILED_SAFE "))
+                .map(line -> line.substring(line.indexOf("FAILED_SAFE ")+"FAILED_SAFE ".length()).split(" - ", 2)[0]).collect(java.util.stream.Collectors.joining(", "));
         String summary = lines.stream().filter(line -> line.matches(".*\\d+ passed.*"))
                 .reduce((first, second) -> second).orElse("User Service regression summary unavailable");
         System.out.println(summary);
+        if(process.exitValue()!=0) lines.stream().filter(line->line.matches("\\S+\\.py:[0-9]+: [A-Za-z]+(?:Error|Exception)"))
+            .forEach(System.out::println);
         assertEquals(0, process.exitValue(), "User Service regression test ids failed: " + failed);
     }
 
@@ -625,21 +785,35 @@ class AccountUserSystem {
         out.write(contents); out.write("\r\n".getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void activate(HttpClient http, String base, String userId, Map<String, String> env) throws Exception {
-        Path output = Files.createTempFile("account-e2e-code", ".log");
-        Process process = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-c", """
+    private static void activate(HttpClient http, String base, String userId, Map<String, String> env, ResendTestServer resend) throws Exception {
+        String result = pythonSecret(env, """
+                import json
                 from sqlalchemy import select
                 from database import SessionLocal
-                from users.models import UserCodeVerificationEntity
-                with SessionLocal() as session:
-                    code = session.scalars(select(UserCodeVerificationEntity.code).where(
-                        UserCodeVerificationEntity.user_id == __import__('uuid').UUID('%s'))).one()
-                    print(code)
-                """.formatted(userId)), USER, env, output);
-        assertTrue(process.waitFor(20, TimeUnit.SECONDS)); assertEquals(0, process.exitValue());
-        String code = Files.readString(output).trim();
-        assertFalse(code.isBlank(), "Activation code must come from the isolated test email/DB seam");
+                from users.models import UserCodeVerificationEntity, UserEntity
+                from uuid import UUID
+                with SessionLocal() as s:
+                    user=s.get(UserEntity, UUID('%s'))
+                    code=s.scalar(select(UserCodeVerificationEntity).where(UserCodeVerificationEntity.user_id==user.id))
+                    print(json.dumps({'code':code.code,'email':user.email,'expiresAt':code.expires_at.isoformat()}))
+                """.formatted(userId));
+        var persisted=json(result);
+        String code=(String)persisted.get("code");
+        var message=resend.await((String)persisted.get("email"),"Tu código de verificación",1);
+        assertTrue(message.path("html").asString().contains(code),"Email must contain the persisted code (redacted)");
+        String expiry=java.time.OffsetDateTime.parse((String)persisted.get("expiresAt")).atZoneSameInstant(java.time.ZoneId.of("America/Lima"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss VV"));
+        assertTrue(message.path("html").asString().contains(expiry),"Email must contain the actual persisted expiry");
         send(http, base + "/auth/users/" + userId + "/verify?code=" + code, "PATCH", null, null, null, 204);
+        // Idempotent activation must not produce another welcome event.
+        send(http, base + "/auth/users/" + userId + "/verify?code=" + code, "PATCH", null, null, null, 204);
+    }
+
+    private static String pythonSecret(Map<String,String> env,String script)throws Exception {
+        var builder=new ProcessBuilder(USER.resolve(".venv/bin/python").toString(),"-B","-c",script).directory(USER.toFile());
+        builder.environment().putAll(env);var process=builder.start();
+        assertTrue(process.waitFor(30,TimeUnit.SECONDS));assertEquals(0,process.exitValue(),"Private test fixture failed");
+        return new String(process.getInputStream().readAllBytes(),StandardCharsets.UTF_8).trim();
     }
 
     private static void assertUserPersisted(Map<String, String> env, String userId) throws Exception {

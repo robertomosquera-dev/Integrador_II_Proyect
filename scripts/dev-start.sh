@@ -60,4 +60,4 @@ if [[ "$service" == gateway || "$service" == transaction ]]; then
 fi
 if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 cd "$ROOT/$project"
-exec ./mvnw spring-boot:run
+exec ./mvnw spring-boot:run -Dspring-boot.run.addResources=true

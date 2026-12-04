@@ -1,0 +1,10 @@
+services:
+  gateway:
+    ports: !override ["127.0.0.1::8080"]
+  kafka-ui:
+    ports: !override ["127.0.0.1::8080"]
+  notification:
+    environment:
+      RESEND_URL: ${COMPOSE_TEST_RESEND_URL:?test runner must start simulated Resend}
+      RESEND_API_KEY: synthetic-compose-test
+      RESEND_FROM_EMAIL: notification@example.com

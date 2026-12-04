@@ -39,6 +39,102 @@ class AccountUserSystem {
     private static final Pattern CARD = Pattern.compile("\\d{16}");
 
     @Test
+    void composePlatform() throws Exception {
+        var assets = requiredAssets();
+        String project = "bank-e2e-" + UUID.randomUUID();
+        String bridge = command(java.util.List.of("docker", "network", "inspect", "bridge",
+                "--format", "{{(index .IPAM.Config 0).Gateway}}"), Map.of());
+        Path temp = Files.createTempDirectory("bank-compose-browser-");
+        try (var resend = new ResendTestServer(bridge)) {
+            var stack = new ComposeStack(project, resend.url());
+            try {
+                stack.run("config", "--quiet");
+                stack.run("up", "-d", "--build", "--wait", "--wait-timeout", "300");
+                String gateway = stack.gateway();
+                var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+                assertGatewayOpenApi(http, gateway);
+                String users = gateway + "/api/user";
+                String accounts = gateway + "/api/account";
+                var seed = """
+                        from admins.service import AdminService
+                        from admins.schemas import AdminRequest
+                        from admins.repository import AdminRepository
+                        from permissions.service import PermissionService
+                        from permissions.repository import PermissionRepository
+                        from database import SessionLocal
+                        with SessionLocal.begin() as s:
+                            AdminService(AdminRepository(s), PermissionService(PermissionRepository(s))).save_admin(
+                                AdminRequest(names='Prueba', surnames='Compose', email='%s', password='%s',
+                                             permissions=['admins.read','users.status.manage']))
+                        """.formatted(ADMIN_EMAIL, ADMIN_PASSWORD);
+                stack.run("exec", "-T", "user-service", "python", "-c", seed);
+                var first = register(http, users, assets.get("ACCOUNT_E2E_FACE"), assets.get("ACCOUNT_E2E_LIVE_VIDEO"), 1);
+                var second = register(http, users, assets.get("ACCOUNT_E2E_FACE"), assets.get("ACCOUNT_E2E_LIVE_VIDEO"), 2);
+                for (var user : java.util.List.of(first, second)) {
+                    assertEquals("READY", user.registered().get("accountProvisioningStatus"));
+                    var mail = resend.await(user.email(), "Tu código de verificación", 1);
+                    var code = stack.sql("users_bank", "SELECT code FROM user_code_verification WHERE user_id='" + user.id() + "'");
+                    assertFalse(code.isBlank());
+                    assertTrue(mail.path("html").asString().contains(code));
+                    send(http, users + "/auth/users/" + user.id() + "/verify?code=" + code, "PATCH", null, null, null, 204);
+                    resend.await(user.email(), "Te damos la bienvenida a Banking Planning", 1);
+                }
+                String sender = login(http, users, first, USER_PASSWORD).value();
+                String recipient = login(http, users, second, USER_PASSWORD).value();
+                var source = list(http, accounts + "/products", sender, 200).getFirst();
+                var destination = list(http, accounts + "/products", recipient, 200).getFirst();
+                assertInitialProduct(source);
+                assertInitialProduct(destination);
+                assertEquals(first.id(), getJson(http, users + "/users/me", sender, 200).get("id"));
+                runAdminBrowser(Map.of("mode","admin-compose","gateway",gateway,"email",ADMIN_EMAIL,
+                        "password",ADMIN_PASSWORD,"target",first.id()),temp.resolve("browser.log"));
+                postJson(http, accounts + "/admin/products/" + source.get("id") + "/credit",
+                        loginAdmin(http, users), "{\"amount\":1000}", 200);
+                String operation = verifyTransferHttp(http, gateway, sender, recipient, source, destination);
+                assertTrue(resend.await(first.email(), "Transferencia completada", 1).path("html").asString().contains(operation));
+                assertEquals("1", stack.sql("transaction", "SELECT count(*) FROM transfer_request"));
+                stack.run("down");
+                stack.run("up", "-d", "--wait", "--wait-timeout", "300");
+                gateway = stack.gateway();
+                assertGatewayOpenApi(http, gateway);
+                assertSummary(getJson(http, gateway + "/api/account/accounts/me/summary", sender, 200), "750");
+                assertSummary(getJson(http, gateway + "/api/account/accounts/me/summary", recipient, 200), "250");
+                assertEquals("1", stack.sql("transaction", "SELECT count(*) FROM transfer_request"));
+                assertEquals("7", stack.sql("users_bank", "SELECT count(*) FROM permissions"));
+                assertEquals("5", stack.sql("notification_service", "SELECT count(*) FROM notification_delivery WHERE status='SENT'"));
+                System.out.println("Compose validated: browser, registration, JWT, replay, ledger, Kafka delivery and restart");
+            } finally {
+                stack.run("down");
+                deleteTree(temp);
+            }
+        }
+    }
+
+    private record ComposeStack(String project, String resendUrl) {
+        String run(String... args) throws Exception {
+            var cli = new java.util.ArrayList<>(java.util.List.of("docker","compose","-p",project,
+                    "-f","compose.yaml","-f","account/src/test/resources/compose/test.yaml"));
+            cli.addAll(java.util.List.of(args));
+            return command(cli, Map.of("COMPOSE_TEST_RESEND_URL",resendUrl));
+        }
+
+        String sql(String database, String query) throws Exception {
+            return run("exec","-T","postgres","psql","-U","root","-d",database,"-Atqc",query);
+        }
+
+        String gateway() throws Exception { return "http://" + run("port","gateway","8080"); }
+    }
+
+    private static String command(java.util.List<String> args, Map<String,String> env) throws Exception {
+        var builder = new ProcessBuilder(args).directory(ROOT.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT);
+        builder.environment().putAll(env);
+        var process = builder.start();
+        var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        assertEquals(0,process.waitFor(),"Compose fixture command failed");
+        return output;
+    }
+
+    @Test
     void adminWeb() throws Exception {
         Path temp=Files.createTempDirectory("admin-web-e2e-");
         var accountDb=PostgreSqlTestConfiguration.newPostgresContainer();
@@ -567,6 +663,22 @@ class AccountUserSystem {
     private static void assertPlatformTransfer(HttpClient http, String gateway, String sender, String recipient,
             Map<String, Object> source, Map<String, Object> destination, Map<String, String> accountEnv,
             PostgreSQLContainer<?> transactionDb) throws Exception {
+        String operation = verifyTransferHttp(http, gateway, sender, recipient, source, destination);
+        assertTransferPersistence(accountEnv, operation);
+        try (var connection = java.sql.DriverManager.getConnection(transactionDb.getJdbcUrl(), transactionDb.getUsername(), transactionDb.getPassword());
+                var query = connection.prepareStatement("SELECT (SELECT count(*) FROM transfer_request), (SELECT count(*) FROM outbox_event), user_id FROM transfer_request")) {
+            try (var rows = query.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1));
+                assertEquals(2, rows.getInt(2));
+                String subject = new String(Base64.getUrlDecoder().decode(sender.split("\\.")[1]), StandardCharsets.UTF_8);
+                assertEquals(json(subject).get("sub"), rows.getObject(3).toString());
+            }
+        }
+    }
+
+    private static String verifyTransferHttp(HttpClient http, String gateway, String sender, String recipient,
+            Map<String, Object> source, Map<String, Object> destination) throws Exception {
         String accounts = gateway + "/api/account", transfers = gateway + "/api/transaction";
         String key = UUID.randomUUID().toString();
         String body = """
@@ -594,17 +706,7 @@ class AccountUserSystem {
         assertEquals(true, recent.getFirst().get("available"));
         assertTrue(list(http, transfers + "/transfers/recipients/recent", recipient, 200).isEmpty());
         getJson(http, transfers + "/transfers/" + created.get("transferId"), recipient, 404);
-        assertTransferPersistence(accountEnv, operation);
-        try (var connection = java.sql.DriverManager.getConnection(transactionDb.getJdbcUrl(), transactionDb.getUsername(), transactionDb.getPassword());
-                var query = connection.prepareStatement("SELECT (SELECT count(*) FROM transfer_request), (SELECT count(*) FROM outbox_event), user_id FROM transfer_request")) {
-            try (var rows = query.executeQuery()) {
-                assertTrue(rows.next());
-                assertEquals(1, rows.getInt(1));
-                assertEquals(2, rows.getInt(2));
-                String subject = new String(Base64.getUrlDecoder().decode(sender.split("\\.")[1]), StandardCharsets.UTF_8);
-                assertEquals(json(subject).get("sub"), rows.getObject(3).toString());
-            }
-        }
+        return operation;
     }
 
     private static void assertPlatformSecurity(HttpClient http, String gateway, String accountUrl, String transactionUrl,

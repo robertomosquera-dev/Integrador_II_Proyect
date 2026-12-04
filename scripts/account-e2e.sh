@@ -34,6 +34,9 @@ if ! "$java_bin" -version 2>&1 | grep -Eq 'version "25([.]|"|-)'; then
   echo "Gateway requiere el JDK 25 definido por gateway/pom.xml. Configura JAVA_HOME antes de ejecutar este script." >&2
   exit 2
 fi
+if [[ "${1:-}" == "compose" ]]; then
+  exec "$ROOT/account/mvnw" -f "$ROOT/account/pom.xml" -Dtest=AccountUserSystem#composePlatform test
+fi
 if [[ "${1:-}" == "admin" ]]; then
   for project in account gateway; do
     "$ROOT/$project/mvnw" -f "$ROOT/$project/pom.xml" -DskipTests package

@@ -17,7 +17,11 @@ final class ResendTestServer implements AutoCloseable {
     private final Map<String, JsonNode> accepted = new ConcurrentHashMap<>();
 
     ResendTestServer() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        this("127.0.0.1");
+    }
+
+    ResendTestServer(String address) throws Exception {
+        server = HttpServer.create(new InetSocketAddress(address, 0), 0);
         server.createContext(
                 "/emails",
                 exchange -> {
@@ -46,7 +50,7 @@ final class ResendTestServer implements AutoCloseable {
     }
 
     String url() {
-        return "http://127.0.0.1:" + server.getAddress().getPort() + "/emails";
+        return "http://" + server.getAddress().getAddress().getHostAddress() + ":" + server.getAddress().getPort() + "/emails";
     }
 
     List<JsonNode> matching(String recipient, String subject) {

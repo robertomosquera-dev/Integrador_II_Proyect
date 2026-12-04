@@ -34,6 +34,12 @@ def exercise_admin(data, root, js, wait, request, phase):
 
     request(root+'/url',{'url':data['gateway']+'/admin/'})
     wait("return !!document.querySelector('#login-form')")
+    if data['mode']=='admin-compose':
+        login(data['email'], data['password'])
+        wait("return !!document.querySelector('[data-user-id=\"'+arguments[0]+'\"]')", data['target'])
+        js("document.querySelector('[data-user-id=\"'+arguments[0]+'\"]').click()", data['target'])
+        wait("return document.querySelector('#product')?.options.length>1")
+        return
     if data['mode']=='admin-disabled':
         phase('disabled login');login(data['email'],data['password']);wait("return !!document.querySelector('#workspace')")
         find_target();select_product();fill('#amount','1')

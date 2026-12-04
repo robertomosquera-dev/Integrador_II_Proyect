@@ -218,6 +218,13 @@ class GatewayApplicationTests {
         assertEquals(403,send("GET","/api/user/internal/notifications/recipients/"+UUID.randomUUID(),new byte[0],null,signedToken(),false).statusCode());
     }
 
+    @Test void adminAssetsArePublicWithoutOpeningAdministrativeApis() throws Exception {
+        for (String path : java.util.List.of("/admin/", "/admin/css/styles.css", "/admin/js/app.js"))
+            assertEquals(200, send("GET",path,new byte[0],null,null,false).statusCode());
+        assertEquals(401,send("GET","/api/user/admins/users",new byte[0],null,null,false).statusCode());
+        assertEquals(401,send("POST","/api/account/admin/products/"+UUID.randomUUID()+"/credit",new byte[0],null,null,false).statusCode());
+    }
+
     private HttpResponse<byte[]> send(String method, String path, byte[] body, String contentType,
                                      String token, boolean externalHeaders) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gatewayPort + path))

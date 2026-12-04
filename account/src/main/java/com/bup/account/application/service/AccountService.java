@@ -63,12 +63,17 @@ public class AccountService implements CreateAccountUseCase, ChangeAccountStatus
     @Transactional(readOnly = true)
     public AccountSummaryResponse getSummary() {
         UUID userId = currentUserPort.getCurrentUserId();
+
         Account account = accountRepositoryPort.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found for user: " + userId));
+
         List<Product> products = productRepositoryPort.findByUserId(userId);
+
         BigDecimal totalBalance = products.stream().map(Product::getBalance)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+
         long activeCount = products.stream().filter(product -> product.getStatus() == ProductStatus.ACTIVE).count();
+        
         return new AccountSummaryResponse(account.getId(), account.getStatus(), "PEN", totalBalance,
                 products.size(), activeCount);
     }

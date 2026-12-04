@@ -1,10 +1,13 @@
 spring:
   datasource:
-    url: jdbc:postgresql://${DB_ACCOUNT_HOST:localhost}:${DB_ACCOUNT_PORT:25433}/account_service
-    username: ${DB_ACCOUNT_USERNAME:account_service}
-    password: ${DB_ACCOUNT_PASSWORD:AccountLocal2026}
+    url: jdbc:postgresql://${DB_ACCOUNT_HOST:localhost}:${DB_ACCOUNT_PORT:5432}/account_service
+    username: ${DB_ACCOUNT_USERNAME:root}
+    password: ${DB_ACCOUNT_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19093}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 mcc:
   user: ${MCC_USER_URL:http://localhost:3000}
 server:
@@ -12,3 +15,5 @@ server:
 account:
   sandbox-credit:
     enabled: true
+  outbox:
+    dispatch-enabled: true

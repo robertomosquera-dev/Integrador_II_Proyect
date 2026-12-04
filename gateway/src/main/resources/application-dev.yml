@@ -1,0 +1,5 @@
+gateway:
+  security:
+    public-key: ${LOCAL_PUBLIC_KEY}
+    issuer: ${ISSUER}
+    audience: ${AUDIENCE}

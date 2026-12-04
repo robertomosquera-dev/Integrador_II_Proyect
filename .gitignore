@@ -6,3 +6,6 @@
 /docs/phone_false_correlon.jpeg
 /docs/phone_video.mp4
 
+
+# Local process logs and pid files
+/.local/

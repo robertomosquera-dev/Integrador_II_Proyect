@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: ${TRANSACTION_DB_URL:jdbc:postgresql://localhost:5432/transaction}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+transaction:
+  security:
+    public-key: ${LOCAL_PUBLIC_KEY}
+    issuer: ${ISSUER}
+    audience: ${AUDIENCE}

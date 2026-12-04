@@ -1,5 +1,7 @@
 # Preparación de pruebas manuales con Resend
 
+Actualización posterior: las bases, migraciones y configuración local se completaron en [local-environment-ready.md](local-environment-ready.md). Este informe conserva la evidencia de la preparación anterior; no se ejecutó envío real.
+
 Fecha: 2026-12-03. **No se enviaron correos reales** durante este trabajo. Aceptación de Resend y recepción en buzón siguen **no verificadas**. La integración Kafka previa se conserva: [informe](notification-integration.md), [contratos](../specs/notification-integration.md).
 
 ## 1. Correo técnico: solo Notification y Resend

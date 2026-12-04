@@ -5,5 +5,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-RUN python -c 'from biometrics.landing_models import anti_spoof; assert anti_spoof is not None'
+RUN python -c 'from main import app; from biometrics.landing_models import anti_spoof; assert anti_spoof is not None'
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

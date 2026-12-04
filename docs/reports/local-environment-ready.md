@@ -1,5 +1,7 @@
 # Entorno local de desarrollo preparado
 
+Actualización: [development-defaults.md](development-defaults.md) documenta el arranque directo por módulo sin helper ni exports de aplicación.
+
 Fecha: 2026-12-03. Estado: **LISTO PARA ARRANCAR Y PROBAR MANUALMENTE**. Se trabajó contra el PostgreSQL, Redis y Kafka locales existentes, no contra bases temporales del runner. Los cinco servicios y el relay independiente se dejaron en ejecución.
 
 No se enviaron correos, no se ejecutó el modo `resend`, no se crearon usuarios/administradores y no se realizaron transferencias. Aceptación del proveedor y recepción en buzón siguen sin verificarse.

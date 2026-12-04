@@ -1,7 +1,7 @@
 """Separate process: python -B -m notifications.relay. Never logs event contents."""
 import json
 import logging
-import os
+from config import require_setting
 import time
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -65,7 +65,7 @@ def main():
         try:
             with SessionLocal.begin() as session:
                 expire_intentions(session)
-            producer = KafkaProducer(bootstrap_servers=os.environ['KAFKA_BOOTSTRAP_SERVERS'].split(','),
+            producer = KafkaProducer(bootstrap_servers=require_setting('KAFKA_BOOTSTRAP_SERVERS').split(','),
                                      acks='all', enable_idempotence=True,
                                      request_timeout_ms=10000, max_block_ms=10000, api_version=(3, 7))
             try:

@@ -1,11 +1,11 @@
+from config import get_setting
 import json
-import os
 
 from redis.asyncio import Redis
 from fastapi import FastAPI,Request
 from contextlib import asynccontextmanager
 
-LOGIN_LOCK_SECONDS = int(os.getenv("LOGIN_LOCK_SECONDS", "180"))
+LOGIN_LOCK_SECONDS = int(get_setting("LOGIN_LOCK_SECONDS", "180"))
 
 
 async def login_locked(redis: Redis, user_id: str) -> bool:
@@ -34,8 +34,8 @@ async def login_succeeded(redis: Redis, user_id: str) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     redis = Redis(
-        host=os.getenv("REDIS_HOST", "localhost"),
-        port=int(os.getenv("REDIS_PORT", "6379")),
+        host=get_setting("REDIS_HOST", "localhost"),
+        port=int(get_setting("REDIS_PORT", "6379")),
         decode_responses=True
     )
     try:

@@ -1,5 +1,5 @@
+from config import get_setting
 import hmac
-import os
 from datetime import datetime, timezone
 from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException
@@ -12,7 +12,7 @@ router = APIRouter(prefix='/internal/notifications', include_in_schema=False)
 
 
 def authorize(token):
-    expected = os.getenv('NOTIFICATION_INTERNAL_TOKEN', '')
+    expected = get_setting('NOTIFICATION_INTERNAL_TOKEN', '')
     if not expected or not token or not hmac.compare_digest(expected, token):
         raise HTTPException(401, 'Internal authentication required')
 

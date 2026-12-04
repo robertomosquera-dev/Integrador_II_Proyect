@@ -1,0 +1,9 @@
+resend:
+  api-key: test-only
+  from:
+    email: sender@example.test
+  url: http://127.0.0.1:1/emails
+notification:
+  internal-token: test-only
+  user:
+    url: http://127.0.0.1:1

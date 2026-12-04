@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
+@org.springframework.test.context.ActiveProfiles("test")
 @SpringBootTest
 @Import(PostgreSqlTestConfiguration.class)
 class RecentRecipientsIT {

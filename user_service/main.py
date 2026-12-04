@@ -1,4 +1,4 @@
-import os
+from config import get_setting
 import logging
 class _RedactAccessQuery(logging.Filter):
     def filter(self, record):
@@ -48,7 +48,7 @@ _generated_openapi = app.openapi
 
 def _openapi_with_gateway_authentication():
     schema = _generated_openapi()
-    public_root = os.getenv("USER_SERVICE_ROOT_PATH", "").rstrip("/")
+    public_root = get_setting("USER_SERVICE_ROOT_PATH", "").rstrip("/")
     if public_root:
         schema["servers"] = [{"url": public_root}]
     schemas = schema.setdefault("components", {}).setdefault("securitySchemes", {})

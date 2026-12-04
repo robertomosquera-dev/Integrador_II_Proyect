@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @org.springframework.test.context.ActiveProfiles("dev")
 @WebMvcTest(
         value = NotificationController.class,
-        properties = {"notification.manual.enabled=true", "notification.internal-token=test-only"})
+        properties = {"notification.manual.enabled=true", "notification.internal-token=test-only", "resend.api-key=test-only", "resend.from.email=sender@example.test", "resend.url=http://127.0.0.1:1/emails"})
 class NotificationControllerTest {
 
     @Autowired private MockMvc mockMvc;

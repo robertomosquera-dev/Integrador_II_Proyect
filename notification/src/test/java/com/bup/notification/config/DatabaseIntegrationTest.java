@@ -8,6 +8,7 @@ import java.lang.annotation.*;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Inherited
+@org.springframework.test.context.ActiveProfiles("test")
 @SpringBootTest(
         properties = {
             "spring.kafka.listener.auto-startup=false",

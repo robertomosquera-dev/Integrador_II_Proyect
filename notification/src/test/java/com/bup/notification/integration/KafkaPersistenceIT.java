@@ -18,6 +18,7 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
+@org.springframework.test.context.ActiveProfiles("test")
 @SpringBootTest(
         properties = {
             "notification.delivery.poll-ms=600000",

@@ -1,13 +1,19 @@
 server:
-  port: 8086
+  port: ${NOTIFICATION_PORT:8086}
 spring:
   datasource:
-    url: jdbc:postgresql://${DB_NOTIFICATION_HOST:localhost}:${DB_NOTIFICATION_PORT:5432}/notification_service
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${DB_NOTIFICATION_HOST:localhost}:${DB_NOTIFICATION_PORT:5432}/notification_service}
     username: ${DB_NOTIFICATION_USERNAME:root}
-    password: ${DB_NOTIFICATION_PASSWORD}
+    password: ${DB_NOTIFICATION_PASSWORD:1134}
   kafka:
-    consumer:
-      bootstrap-servers:
-        - localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+notification:
+  internal-token: ${NOTIFICATION_INTERNAL_TOKEN:ldX2hJ1_xxhdl_-ju6FeU1hvW8ZQymSuhSFv2ISq1UY}
+  user:
+    url: ${USER_SERVICE_URL:http://localhost:8000}
+  test-recipient: ${NOTIFICATION_TEST_RECIPIENT:delivered@resend.dev}
 resend:
-  api-key: ${RESEND_API_KEY}
+  api-key: ${RESEND_API_KEY:re_6UveHDCj_tWS21dLFQdmJSCZLT2wvyvC5}
+  from:
+    email: ${RESEND_FROM_EMAIL:LlamaBank <notificaciones@rbcode.xyz>}
+  url: ${RESEND_URL:https://api.resend.com/emails}

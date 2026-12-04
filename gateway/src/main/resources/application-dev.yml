@@ -1,5 +1,7 @@
 gateway:
   security:
-    public-key: ${LOCAL_PUBLIC_KEY}
-    issuer: ${ISSUER}
-    audience: ${AUDIENCE}
+    public-key: ${GATEWAY_SECURITY_PUBLIC_KEY:${LOCAL_PUBLIC_KEY:file:../user_service/keys/public.pem}}
+    issuer: ${GATEWAY_SECURITY_ISSUER:${ISSUER:user-service}}
+    audience: ${GATEWAY_SECURITY_AUDIENCE:${AUDIENCE:user-api}}
+server:
+  port: ${GATEWAY_PORT:8080}

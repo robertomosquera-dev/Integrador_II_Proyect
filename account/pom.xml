@@ -162,7 +162,7 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
-					<systemPropertyVariables>
+					<systemPropertyVariables><spring.profiles.active>test</spring.profiles.active>
 						<!--
 						  docker-java negocia por defecto la API 1.32 y los daemons de Docker 25+
 						  exigen 1.40 como minimo, con lo que Testcontainers no encuentra Docker.
@@ -187,7 +187,7 @@
 					<includes>
 						<include>**/*IT.java</include>
 					</includes>
-					<systemPropertyVariables>
+					<systemPropertyVariables><spring.profiles.active>test</spring.profiles.active>
 						<api.version>1.44</api.version>
 					</systemPropertyVariables>
 				</configuration>

@@ -1,26 +1,16 @@
-import os
 from uuid import UUID,uuid4
 
 import jwt
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from .keys import load_private_key,load_public_key
-from pathlib import Path
-from dotenv import load_dotenv
+from config import require_setting
 from .schemas import AccessTokenPayload
 
-env_path = Path(__file__).resolve().parent.parent / ".env"
-env_local_path = Path(__file__).resolve().parent.parent / ".env.local"
-
-if env_local_path.exists():
-    load_dotenv(env_local_path)
-else:
-    load_dotenv(env_path)
-
 ALGORITHM = "RS256"
-ISSUER = os.environ["ISSUER"]
-AUDIENCE = os.environ["AUDIENCE"]
-ACCESS_TOKEN_MINUTES = os.environ["ACCESS_TOKEN_MINUTES"]
+ISSUER = require_setting("ISSUER")
+AUDIENCE = require_setting("AUDIENCE")
+ACCESS_TOKEN_MINUTES = require_setting("ACCESS_TOKEN_MINUTES")
 
 def create_access_token(
     subject: UUID,

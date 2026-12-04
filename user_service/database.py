@@ -1,6 +1,4 @@
-import os
-from dotenv import load_dotenv
-from pathlib import Path
+from config import require_setting
 from sqlalchemy.orm import DeclarativeBase,sessionmaker
 from sqlalchemy import create_engine,URL
 
@@ -8,20 +6,12 @@ from sqlalchemy import create_engine,URL
 class Base(DeclarativeBase):
     pass
 
-env_path = Path(__file__).parent / ".env"
-env_local_path = Path(__file__).parent / ".env.local"
-
-if env_local_path.exists():
-    load_dotenv(env_local_path)
-else:
-    load_dotenv(env_path)
-
 database_url = URL.create(
-    username=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    host=os.environ["DB_HOST"],
-    port=int(os.environ["DB_PORT"]),
-    database=os.environ["DB_NAME"],
+    username=require_setting("DB_USER"),
+    password=require_setting("DB_PASSWORD"),
+    host=require_setting("DB_HOST"),
+    port=int(require_setting("DB_PORT")),
+    database=require_setting("DB_NAME"),
     drivername="postgresql+psycopg"
 )
 

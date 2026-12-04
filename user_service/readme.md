@@ -1,5 +1,7 @@
 # User Service
 
+Configuración efectiva actual: `config.py` centraliza defaults y dotenv para API/relay. Consulte [development-defaults.md](../docs/reports/development-defaults.md) para arranque directo, prioridad de variables y resultados locales.
+
 Servicio de usuarios, administradores y autenticación desarrollado con FastAPI y PostgreSQL. Usa JWT firmados con RSA para autenticación y permisos asociados a cada cuenta.
 
 ## Preparación

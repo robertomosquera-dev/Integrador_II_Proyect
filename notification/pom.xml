@@ -137,11 +137,11 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
-				<configuration><systemPropertyVariables><api.version>1.44</api.version></systemPropertyVariables></configuration>
+				<configuration><systemPropertyVariables><spring.profiles.active>test</spring.profiles.active><api.version>1.44</api.version></systemPropertyVariables></configuration>
 			</plugin>
             <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId>
                 <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
-                <configuration><systemPropertyVariables><api.version>1.44</api.version></systemPropertyVariables></configuration>
+                <configuration><systemPropertyVariables><spring.profiles.active>test</spring.profiles.active><api.version>1.44</api.version></systemPropertyVariables></configuration>
             </plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

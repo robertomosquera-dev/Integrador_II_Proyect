@@ -83,3 +83,7 @@ Copiar `.env.example` a `.env.local` (ignorado, permisos 600) y completar la cla
 Desde la raíz: `NOTIFICATION_ALLOW_REAL_EMAIL=1 ./scripts/account-e2e.sh resend`. Solo ese modo carga automáticamente `notification/.env.local`; el archivo, si existe, tiene precedencia sobre las variables del entorno. Usa Java 21 o superior, elimina `RESEND_URL` y ejecuta una única prueba técnica dirigida a `NOTIFICATION_TEST_RECIPIENT`. No requiere DB/Kafka ni ejecuta registro, activación o transferencia. Las pruebas normales no cargan ese archivo y conservan su frontera HTTP simulada.
 
 Arranque manual de los seis procesos, requisitos pendientes y comprobaciones sin envío: [resend-manual-test.md](../docs/reports/resend-manual-test.md). No se verificó envío real ni recepción en buzón durante esta preparación.
+
+## Defaults efectivos para IDE/Maven
+
+El perfil predeterminado es `dev` y `application-dev.yml` ya contiene la configuración académica completa y sobrescribible. Desde `notification/`: `./mvnw spring-boot:run`, sin cargar dotenv ni exports. Las pruebas seleccionan `test` y simulan Resend. El archivo `.env.local` se conserva para el modo técnico opt-in anterior; no es necesario para arrancar Spring en dev. Tabla de servicios, perfiles, working directories y resultados: [development-defaults.md](../docs/reports/development-defaults.md).

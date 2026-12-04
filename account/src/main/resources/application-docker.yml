@@ -1,10 +1,10 @@
 spring:
   datasource:
-    url: jdbc:postgresql://${DB_ACCOUNT_HOST:postgres}:${DB_ACCOUNT_PORT:5432}/account_service
+    url: jdbc:postgresql://${DB_ACCOUNT_HOST:postgres_db}:${DB_ACCOUNT_PORT:5432}/account_service
     username: ${DB_ACCOUNT_USERNAME}
     password: ${DB_ACCOUNT_PASSWORD}
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:29092}
 mcc:
   user: ${MCC_USER_URL}
 server:

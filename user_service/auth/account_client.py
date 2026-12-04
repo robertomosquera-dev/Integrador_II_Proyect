@@ -1,6 +1,6 @@
 """One bounded HTTP attempt; no credentials or response bodies are logged."""
+from config import get_setting
 import json
-import os
 from math import isfinite
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from urllib.parse import urlsplit
@@ -11,12 +11,12 @@ from typing import Literal
 def provision_account(user_id: UUID, owner_full_name: str, email: str) -> Literal['READY', 'PENDING']:
     connection = None
     try:
-        base = urlsplit(os.getenv('ACCOUNT_BASE_URL', ''))
-        secret = os.getenv('ACCOUNT_INTERNAL_TOKEN', '')
+        base = urlsplit(get_setting('ACCOUNT_BASE_URL', ''))
+        secret = get_setting('ACCOUNT_INTERNAL_TOKEN', '')
         if base.scheme not in {'http', 'https'} or not base.hostname or not secret:
             return 'PENDING'
-        connect_timeout = float(os.getenv('ACCOUNT_CONNECT_TIMEOUT_SECONDS', '2'))
-        read_timeout = float(os.getenv('ACCOUNT_READ_TIMEOUT_SECONDS', '5'))
+        connect_timeout = float(get_setting('ACCOUNT_CONNECT_TIMEOUT_SECONDS', '2'))
+        read_timeout = float(get_setting('ACCOUNT_READ_TIMEOUT_SECONDS', '5'))
         if not all(isfinite(value) and value > 0 for value in (connect_timeout, read_timeout)):
             return 'PENDING'
         connection_type = HTTPSConnection if base.scheme == 'https' else HTTPConnection

@@ -1,0 +1,55 @@
+{{! Código de verificación generado por User Service. Variables: platformName, verificationCode.
+    Opcionales (solo si el evento las aporta): userName, purpose, expiresIn, supportEmail.
+    Notification Service no genera, calcula, valida ni almacena el código. }}
+{{> email/partials/header}}
+              <h1 class="bp-title" style="margin:0 0 12px 0; font-size:22px; line-height:30px; font-weight:700; color:#0b2b4a;">Código de verificación</h1>
+
+              <p class="bp-text" style="margin:0 0 16px 0; font-size:15px; line-height:24px; color:#33475b;">
+                {{#userName}}Hola {{userName}},{{/userName}}{{^userName}}Hola,{{/userName}}
+              </p>
+
+              <p class="bp-text" style="margin:0 0 24px 0; font-size:15px; line-height:24px; color:#33475b;">
+                Usa el siguiente código para completar la verificación solicitada en {{platformName}}.
+              </p>
+
+              <table class="bp-highlight" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f7f9fc; border-radius:10px;">
+                <tr>
+                  <td align="center" style="padding:28px 20px;">
+                    <span class="bp-code-label" style="display:block; font-size:12px; line-height:18px; font-weight:700; color:#5b6b7b; text-transform:uppercase; letter-spacing:1px;">Tu código</span>
+                    <div style="font-size:0; line-height:0; height:10px;">&nbsp;</div>
+                    <span class="bp-code" style="font-family:'Courier New', Courier, monospace; font-size:34px; line-height:42px; font-weight:700; color:#0b2b4a; letter-spacing:10px; margin-right:-10px;">{{verificationCode}}</span>
+                  </td>
+                </tr>
+              </table>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+              {{#purpose}}
+              <table class="bp-details" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f7f9fc; border-radius:10px;">
+                <tr>
+                  <td class="bp-stack" width="40%" valign="top" style="padding:16px 8px 16px 20px;">
+                    <span class="bp-detail-label" style="font-size:13px; line-height:20px; color:#5b6b7b;">Motivo</span>
+                  </td>
+                  <td class="bp-stack" width="60%" valign="top" align="right" style="padding:16px 20px 16px 8px;">
+                    <span class="bp-detail-value" style="font-size:15px; line-height:22px; color:#1a2b3c; font-weight:600;">{{purpose}}</span>
+                  </td>
+                </tr>
+              </table>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+              {{/purpose}}
+
+              {{! El tiempo de validez lo informa User Service; esta plantilla nunca lo calcula. }}
+              {{#expiresIn}}
+              <p class="bp-text" style="margin:0 0 16px 0; font-size:15px; line-height:24px; color:#33475b;">
+                Vigencia: {{expiresIn}}.
+              </p>
+              {{/expiresIn}}
+
+              <div class="bp-alert bp-alert-warning" style="padding:16px 18px; background-color:#fff6e5; border-radius:8px; font-size:14px; line-height:21px; color:#6f4a00;">
+                <strong>Nunca compartas este código.</strong> El personal de {{platformName}} jamás te lo pedirá por teléfono, correo o mensajes.
+              </div>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+              <p class="bp-muted" style="margin:0; font-size:13px; line-height:20px; color:#5b6b7b;">
+                Si no solicitaste esta verificación, ignora este mensaje.
+              </p>
+{{> email/partials/footer}}

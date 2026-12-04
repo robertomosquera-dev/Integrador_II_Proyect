@@ -1,0 +1,28 @@
+{{! Transferencia completada. Variables: platformName, amount, currency, date, source, destination.
+    Opcionales: userName, reason, actionUrl, actionLabel, supportEmail.
+    La plantilla solo presenta el resultado que llega en el evento. }}
+{{> email/partials/header}}
+              <div class="bp-banner bp-banner-success" style="padding:16px 20px; background-color:#e7f5ef; border-radius:8px; font-size:15px; line-height:22px; font-weight:700; color:#0e6b4f;">
+                Transferencia completada
+              </div>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+              <h1 class="bp-title" style="margin:0 0 12px 0; font-size:22px; line-height:30px; font-weight:700; color:#0b2b4a;">Tu transferencia se realizó correctamente</h1>
+
+              <p class="bp-text" style="margin:0 0 16px 0; font-size:15px; line-height:24px; color:#33475b;">
+                {{#userName}}Hola {{userName}},{{/userName}}{{^userName}}Hola,{{/userName}}
+              </p>
+
+              <p class="bp-text" style="margin:0 0 24px 0; font-size:15px; line-height:24px; color:#33475b;">
+                Estos son los datos de la operación registrada en {{platformName}}.
+              </p>
+
+              {{> email/partials/operation-details}}
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+{{> email/partials/button}}
+
+              <p class="bp-muted" style="margin:0; font-size:13px; line-height:20px; color:#5b6b7b;">
+                Si no reconoces esta operación, comunícate con {{platformName}} lo antes posible.
+              </p>
+{{> email/partials/footer}}

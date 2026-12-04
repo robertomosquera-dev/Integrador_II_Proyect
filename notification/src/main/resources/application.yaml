@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: notification
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  datasource:
+    driver-class-name: org.postgresql.Driver
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${NOTIFICATION_KAFKA_GROUP:notification}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        metadata.max.age.ms: 10000
+
+notification:
+  internal-token: ${NOTIFICATION_INTERNAL_TOKEN:}
+  manual:
+    enabled: false
+  user:
+    url: ${USER_SERVICE_URL:http://localhost:8000}
+  email:
+    platform-name: ${PLATFORM_NAME:Banking Planning}
+    support-email: ${SUPPORT_EMAIL:}
+  delivery:
+    poll-ms: ${NOTIFICATION_DELIVERY_POLL_MS:2000}
+    max-attempts: ${NOTIFICATION_DELIVERY_MAX_ATTEMPTS:10}
+
+resend:
+  from:
+    email: ${RESEND_FROM_EMAIL:}
+
+server:
+  port: ${NOTIFICATION_PORT:8086}
+
+logging:
+  level:
+    org.springframework.kafka.listener: OFF

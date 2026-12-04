@@ -1,0 +1,44 @@
+{{! Cambio de estado de la cuenta publicado por Account Service.
+    Variables: platformName, newStatus, date.
+    Opcionales: userName, previousStatus, reason, actionUrl, actionLabel, supportEmail.
+    Los estados se muestran tal cual llegan: la maquina de estados pertenece a Account Service. }}
+{{> email/partials/header}}
+              <div class="bp-banner bp-banner-neutral" style="padding:16px 20px; background-color:#eef3fa; border-radius:8px; font-size:15px; line-height:22px; font-weight:700; color:#0b2b4a;">
+                Estado de tu cuenta actualizado
+              </div>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+              <h1 class="bp-title" style="margin:0 0 12px 0; font-size:22px; line-height:30px; font-weight:700; color:#0b2b4a;">El estado de tu cuenta cambió</h1>
+
+              <p class="bp-text" style="margin:0 0 16px 0; font-size:15px; line-height:24px; color:#33475b;">
+                {{#userName}}Hola {{userName}},{{/userName}}{{^userName}}Hola,{{/userName}}
+              </p>
+
+              <p class="bp-text" style="margin:0 0 24px 0; font-size:15px; line-height:24px; color:#33475b;">
+                Te informamos que el estado de tu cuenta en {{platformName}} fue actualizado.
+              </p>
+
+              <table class="bp-highlight" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f7f9fc; border-radius:10px;">
+                <tr>
+                  <td align="center" style="padding:24px 20px;">
+                    <span class="bp-code-label" style="display:block; font-size:12px; line-height:18px; font-weight:700; color:#5b6b7b; text-transform:uppercase; letter-spacing:1px;">Estado actual</span>
+                    <div style="font-size:0; line-height:0; height:8px;">&nbsp;</div>
+                    <span style="font-size:22px; line-height:30px; font-weight:700; color:#0b2b4a; letter-spacing:0.5px;">{{newStatus}}</span>
+                    {{#previousStatus}}
+                    <div style="font-size:0; line-height:0; height:10px;">&nbsp;</div>
+                    <span class="bp-muted" style="font-size:13px; line-height:20px; color:#5b6b7b;">Estado anterior: {{previousStatus}}</span>
+                    {{/previousStatus}}
+                  </td>
+                </tr>
+              </table>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+              {{> email/partials/operation-details}}
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+{{> email/partials/reason}}
+{{> email/partials/button}}
+              <p class="bp-muted" style="margin:0; font-size:13px; line-height:20px; color:#5b6b7b;">
+                Si no reconoces este cambio, comunícate con {{platformName}} lo antes posible.
+              </p>
+{{> email/partials/footer}}

@@ -1,0 +1,47 @@
+<table class="bp-details" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f7f9fc; border-radius:10px;">
+  {{#amount}}
+  <tr>
+    <td class="bp-stack" width="40%" valign="top" style="padding:16px 8px 6px 20px;">
+      <span class="bp-detail-label" style="font-size:13px; line-height:20px; color:#5b6b7b;">Monto</span>
+    </td>
+    <td class="bp-stack" width="60%" valign="top" align="right" style="padding:16px 20px 6px 8px;">
+      <span class="bp-detail-amount" style="font-size:20px; line-height:28px; color:#0b2b4a; font-weight:700;">{{amount}}{{#currency}} {{currency}}{{/currency}}</span>
+    </td>
+  </tr>
+  {{/amount}}
+  {{#date}}
+  <tr>
+    <td class="bp-stack" width="40%" valign="top" style="padding:6px 8px 6px 20px;">
+      <span class="bp-detail-label" style="font-size:13px; line-height:20px; color:#5b6b7b;">Fecha</span>
+    </td>
+    <td class="bp-stack" width="60%" valign="top" align="right" style="padding:6px 20px 6px 8px;">
+      <span class="bp-detail-value" style="font-size:15px; line-height:22px; color:#1a2b3c; font-weight:600;">{{date}}</span>
+    </td>
+  </tr>
+  {{/date}}
+  {{#source}}
+  <tr>
+    <td class="bp-stack" width="40%" valign="top" style="padding:6px 8px 6px 20px;">
+      <span class="bp-detail-label" style="font-size:13px; line-height:20px; color:#5b6b7b;">CIP de origen</span>
+    </td>
+    <td class="bp-stack" width="60%" valign="top" align="right" style="padding:6px 20px 6px 8px;">
+      <span class="bp-detail-value" style="font-size:15px; line-height:22px; color:#1a2b3c; font-weight:600;">{{source}}</span>
+    </td>
+  </tr>
+  {{/source}}
+  {{#destination}}
+  <tr>
+    <td class="bp-stack" width="40%" valign="top" style="padding:6px 8px 6px 20px;">
+      <span class="bp-detail-label" style="font-size:13px; line-height:20px; color:#5b6b7b;">CIP de destino</span>
+    </td>
+    <td class="bp-stack" width="60%" valign="top" align="right" style="padding:6px 20px 6px 8px;">
+      <span class="bp-detail-value" style="font-size:15px; line-height:22px; color:#1a2b3c; font-weight:600;">{{destination}}</span>
+    </td>
+  </tr>
+  {{/destination}}
+  <tr>
+    <td colspan="2" style="padding:0 0 10px 0; font-size:0; line-height:0;">&nbsp;</td>
+  </tr>
+</table>
+
+{{#operationId}}<p>Operación: {{operationId}}</p>{{/operationId}}

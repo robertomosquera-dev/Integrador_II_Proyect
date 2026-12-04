@@ -1,0 +1,31 @@
+{{! Operación en revisión. La clasificación pertenece a Fraud Service; esta plantilla solo comunica el evento.
+    Variables: platformName, amount, currency, date, source, destination.
+    Opcionales: userName, reason (solo si Fraud Service lo aporta), actionUrl, actionLabel, supportEmail. }}
+{{> email/partials/header}}
+              <div class="bp-banner bp-banner-warning" style="padding:16px 20px; background-color:#fff6e5; border-radius:8px; font-size:15px; line-height:22px; font-weight:700; color:#8a5a00;">
+                Operación en revisión
+              </div>
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+              <h1 class="bp-title" style="margin:0 0 12px 0; font-size:22px; line-height:30px; font-weight:700; color:#0b2b4a;">Detectamos una operación que requiere revisión</h1>
+
+              <p class="bp-text" style="margin:0 0 16px 0; font-size:15px; line-height:24px; color:#33475b;">
+                {{#userName}}Hola {{userName}},{{/userName}}{{^userName}}Hola,{{/userName}}
+              </p>
+
+              <p class="bp-text" style="margin:0 0 24px 0; font-size:15px; line-height:24px; color:#33475b;">
+                Una operación asociada a tu cuenta en {{platformName}} fue identificada como sospechosa y
+                se encuentra en revisión. Recibirás información adicional cuando exista un resultado.
+              </p>
+
+              {{> email/partials/operation-details}}
+              <div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+
+{{> email/partials/reason}}
+
+{{> email/partials/button}}
+
+              <p class="bp-muted" style="margin:0; font-size:13px; line-height:20px; color:#5b6b7b;">
+                Si no reconoces esta operación, comunícate con {{platformName}} lo antes posible.
+              </p>
+{{> email/partials/footer}}

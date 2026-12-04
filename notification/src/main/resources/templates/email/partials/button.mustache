@@ -1,0 +1,13 @@
+{{! Botón opcional: solo se renderiza si el evento aporta actionUrl y actionLabel. }}
+{{#actionUrl}}
+{{#actionLabel}}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="left">
+  <tr>
+    <td align="center" style="border-radius:8px; background-color:#1665d8;">
+      <a class="bp-btn" href="{{actionUrl}}" target="_blank" style="display:inline-block; padding:14px 28px; background-color:#1665d8; border-radius:8px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:15px; line-height:20px; font-weight:700; color:#ffffff; text-decoration:none;">{{actionLabel}}</a>
+    </td>
+  </tr>
+</table>
+<div style="font-size:0; line-height:0; height:24px;">&nbsp;</div>
+{{/actionLabel}}
+{{/actionUrl}}

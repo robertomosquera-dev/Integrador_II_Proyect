@@ -1,0 +1,13 @@
+server:
+  port: 8086
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_NOTIFICATION_HOST:localhost}:${DB_NOTIFICATION_PORT:25433}/notification_service
+    username: ${DB_NOTIFICATION_USERNAME:notification_service}
+    password: ${DB_NOTIFICATION_PASSWORD}
+  kafka:
+    consumer:
+      bootstrap-servers:
+        - localhost:9092
+resend:
+  api-key: ${RESEND_API_KEY}

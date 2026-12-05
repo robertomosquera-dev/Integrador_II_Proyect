@@ -14,7 +14,9 @@ public class OpenApiConfig implements WebMvcConfigurer {
 
     @Bean
     public OpenAPI notificationServiceOpenApi() {
-        return new OpenAPI()
+        return new OpenAPI().components(new io.swagger.v3.oas.models.Components().addSecuritySchemes(
+                "BearerAuth", new io.swagger.v3.oas.models.security.SecurityScheme()
+                        .type(io.swagger.v3.oas.models.security.SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
                 .info(
                         new Info()
                                 .title("Notification Service API")

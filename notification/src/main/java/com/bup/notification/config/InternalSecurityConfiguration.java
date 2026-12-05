@@ -40,6 +40,7 @@ public class InternalSecurityConfiguration implements WebMvcConfigurer {
                             }
                         })
                 .addPathPatterns(
-                        "/notifications/**", "/v3/api-docs/**", "/docs", "/docs/", "/scalar/**");
+                        "/notifications/**", "/v3/api-docs/**", "/docs", "/docs/", "/scalar/**")
+                .excludePathPatterns("/notifications/me", "/notifications/*/read");
     }
 }

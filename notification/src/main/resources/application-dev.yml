@@ -8,6 +8,8 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 notification:
+  security:
+    public-key: ${NOTIFICATION_JWT_PUBLIC_KEY:file:../user_service/keys/public.pem}
   internal-token: ${NOTIFICATION_INTERNAL_TOKEN:ldX2hJ1_xxhdl_-ju6FeU1hvW8ZQymSuhSFv2ISq1UY}
   user:
     url: ${USER_SERVICE_URL:http://localhost:8000}

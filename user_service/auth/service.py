@@ -1,11 +1,8 @@
 import logging
 from uuid import UUID
 from typing import Literal
-import cv2
-import numpy as np
+from biometrics import identity
 from biometrics.liveness import require_liveness, validate_size
-from biometrics.landing_models import detector,reconocedor
-from biometrics.utils import generar_embedding, redimension_imagen
 from admins.models import AdminEntity, AdminStatus
 from admins.repository import AdminRepository
 from admins.schemas import AdminRequest, AdminResponse
@@ -23,7 +20,6 @@ from .device_change import DeviceChangeService
 from .schemas import AdminLoginRequest, UserLoginRequest, DeviceChangeRequired, RegistrationActivationRequest
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
-FACE_COSINE_THRESHOLD = 0.50
 log = logging.getLogger("uvicorn.error.auth")
 
 class AuthService:
@@ -52,78 +48,16 @@ class AuthService:
         face_video: bytes,
     ) -> UserResponse:
 
-        log.info('[AUTH] Registro facial: validar archivos y prueba de vida')
         validate_size(face)
-        require_liveness(face_video)
-        log.info('[AUTH] Registro facial: PAD aceptado, procesando fotografía')
-
-        # =====================================
-        # 2. DECODIFICAR FOTOGRAFÍA
-        # =====================================
-        buffer = np.frombuffer(
-            face,
-            dtype=np.uint8
-        )
-
-        image = cv2.imdecode(
-            buffer,
-            cv2.IMREAD_COLOR
-        )
-
-        if image is None:
-            raise ValueError("No se puedo cargar correctamente el rosotro")
-
-        # =====================================
-        # 3. DETECTAR ROSTRO
-        # =====================================
-
-        alto,ancho = image.shape[:2]
-
-        # =====================================
-        # 4. REDIMENSIONAMOS LA IMAGEN
-        # =====================================
-
-        image = redimension_imagen(alto, ancho,image)
-
-        alto,ancho = image.shape[:2]
-        detector.setInputSize((ancho,alto))
-
-        _ , rostros = detector.detect(image)
-
-        if rostros is None or len(rostros) == 0:
-            raise ValueError("No se detectó ningún rostro")
-
-        if len(rostros) != 1:
-            raise ValueError(
-                "Solo se permite un rostro en la imagen"
-            )
-
-        rostro = rostros[0]
-
-        # =====================================
-        # 5. GENERAR EMBEDDING
-        # =====================================
-
-        embedding = generar_embedding(
-            image,
-            rostro,
-            reconocedor
-        )
-
-        embedding_list = (
-            np.asarray(embedding, dtype=np.float32)
-            .reshape(-1)
-            .tolist()
-        )
-
-        # =====================================
-        # 5. GUARDAR USUARIO
-        # =====================================
-
-        save_user = self.user_service.save_user(
-            user=request,
-            embedding=embedding_list
-        )
+        frames = require_liveness(face_video)
+        threshold = identity.identity_threshold()
+        try:
+            embedding = identity.photo_embedding(face)
+        except ValueError as error:
+            raise identity.InvalidCapture(f'{error}. Repite la captura.') from error
+        if not identity.capture_matches(frames, embedding, threshold):
+            raise identity.InvalidCapture('La foto y el video deben mostrar a la misma persona. Repite la captura.')
+        save_user = self.user_service.save_user(user=request, embedding=embedding.ravel().tolist())
 
         if save_user is None:
             raise AuthenticationError("No se pudo crear correctamente al usuario")
@@ -138,108 +72,24 @@ class AuthService:
             jti:str
     ) -> str:
 
-        log.info('[AUTH] Login facial: validar archivos y prueba de vida')
         validate_size(face)
-        require_liveness(face_video)
-        log.info('[AUTH] Login facial: PAD aceptado, comprobando cuenta y fotografía')
-
-        # =====================================
-        # 2. BUSCAR AL USUARIO
-        # =====================================
-
+        frames = require_liveness(face_video)
         user = self.user_repository.find_by_mac(mac_id)
-
         if user is None or user.status != UserStatus.ACTIVE:
-            log.warning('[AUTH] Login facial: cuenta no encontrada o no activa')
             raise AuthenticationError("No se pudo iniciar sesión")
 
-        if len(user.embedding) != 128:
-            log.warning('[AUTH] Login facial: embedding almacenado con dimensión incorrecta')
-            raise AuthenticationError("No se pudo iniciar sesión")
+        threshold = identity.identity_threshold()
+        try:
+            reference = identity.template(user.embedding)
+            photo = identity.photo_embedding(face)
+        except ValueError as error:
+            raise AuthenticationError("No se pudo iniciar sesión") from error
 
-        embedding_entity = np.asarray(
-            user.embedding,
-            dtype=np.float32
-        ).reshape(1,128)
-
-        if not np.isfinite(embedding_entity).all():
-            log.warning('[AUTH] Login facial: embedding almacenado no finito')
-            raise AuthenticationError("No se pudo iniciar sesión")
-
-        # =====================================
-        # 3. DECODIFICAR FOTOGRAFÍA
-        # =====================================
-        if not face:
-            raise AuthenticationError("No se pudo iniciar sesión")
-
-        buffer = np.frombuffer(
-            face,
-            dtype=np.uint8
-        )
-
-        image = cv2.imdecode(
-            buffer,
-            cv2.IMREAD_COLOR
-        )
-
-        if image is None:
-            log.warning('[AUTH] Login facial: fotografía ilegible')
-            raise AuthenticationError("No se pudo iniciar sesión")
-
-        # =====================================
-        # 4. DETECTAR ROSTRO
-        # =====================================
-
-        alto, ancho = image.shape[:2]
-
-        # =====================================
-        # 5. REDIMENSIONAMOS LA IMAGEN
-        # =====================================
-
-        image = redimension_imagen(alto, ancho, image)
-
-        alto, ancho = image.shape[:2]
-        detector.setInputSize((ancho, alto))
-
-        _, rostros = detector.detect(image)
-
-        if rostros is None or len(rostros) == 0:
-            log.warning('[AUTH] Login facial: fotografía sin rostro detectable')
-            raise AuthenticationError("No se pudo iniciar sesión")
-
-        if len(rostros) != 1:
-            log.warning('[AUTH] Login facial: fotografía con varios rostros')
-            raise AuthenticationError("No se pudo iniciar sesión")
-
-        rostro = rostros[0]
-
-        # =====================================
-        # 6. GENERAR EMBEDDING
-        # =====================================
-
-        embedding = generar_embedding(
-            image,
-            rostro,
-            reconocedor
-        )
-
-        embedding = np.asarray(embedding, dtype=np.float32)
-        if embedding.size != 128 or not np.isfinite(embedding).all():
-            log.warning('[AUTH] Login facial: embedding generado inválido')
-            raise AuthenticationError("No se pudo iniciar sesión")
-        embedding = embedding.reshape(1, 128)
-
-        similitud = reconocedor.match(
-            embedding_entity,
-            embedding,
-            cv2.FaceRecognizerSF_FR_COSINE
-        )
-
-        if not np.isfinite(similitud) or similitud < FACE_COSINE_THRESHOLD:
+        if not (identity.matches(reference, photo, threshold)
+                and identity.capture_matches(frames, reference, threshold)):
             log.warning('[AUTH] Login facial: comparación de identidad rechazada')
             raise AuthenticationError("No se pudo iniciar sesión")
 
-        log.info('[AUTH] Login facial: identidad aceptada, preparando token')
         permissions = self.permission_repository.find_permissions_by_id(user.id, "user")
         return create_access_token(
             subject=user.id,

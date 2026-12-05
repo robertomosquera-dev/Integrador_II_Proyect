@@ -248,10 +248,11 @@ def admin_service(
 
 @pytest.fixture
 def accepted_liveness(monkeypatch):
-    """Solo para regresiones de identidad existentes; NO valida seguridad PAD."""
+    """Solo para regresiones que no ejercitan el vínculo de foto y video."""
     from unittest.mock import Mock
     gate = Mock()
     monkeypatch.setattr('auth.service.require_liveness', gate)
+    monkeypatch.setattr('biometrics.identity.capture_matches', Mock(return_value=True))
     return gate
 
 
@@ -261,8 +262,8 @@ def liveness_video(tmp_path):
     path = tmp_path / 'input.mp4'
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'mp4v'), 10, (64, 64))
     try:
-        for _ in range(20):
-            writer.write(np.zeros((64, 64, 3), np.uint8))
+        for level in range(0, 100, 5):
+            writer.write(np.full((64, 64, 3), level, np.uint8))
     finally:
         writer.release()
     video = path.read_bytes()

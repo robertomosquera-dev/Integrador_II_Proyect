@@ -7,14 +7,14 @@ RAIZ_PATH = Path(__file__).resolve().parent
 YUNET_PATH = RAIZ_PATH / 'models' /'face_detection_yunet_2023mar.onnx'
 SFACE_PATH = RAIZ_PATH / 'models' / 'face_recognition_sface_2021dec.onnx'
 
-for path in [YUNET_PATH, SFACE_PATH]:
-    if not path.is_file():
-        raise FileNotFoundError(f"Path {path} does not exist")
+log = logging.getLogger('uvicorn.error.biometrics')
 
-reconocedor = cv2.FaceRecognizerSF.create(
-    model=str(SFACE_PATH),
-    config=""
-)
+try:
+    reconocedor = cv2.FaceRecognizerSF.create(model=str(SFACE_PATH), config="")
+except cv2.error:
+    log.error('[IDENTIDAD] No se pudo cargar SFace')
+    reconocedor = None
+
 
 def crear_detector():
     return cv2.FaceDetectorYN.create(
@@ -22,9 +22,6 @@ def crear_detector():
         config="",
         input_size=(640, 480)
     )
-
-
-detector = crear_detector()
 
 ANTISPOOF_PATH = RAIZ_PATH / 'models' / 'anti-spoof-mn3.onnx'
 ANTISPOOF_HASH = '6de4534964b723397b3e8c995cadcf43bc007cc2f9930b95ae25f76adccece5d1d4d058d0b15117b9e4a9f758424f92a'
@@ -42,9 +39,9 @@ try:
         sess_options=options,
         providers=['CPUExecutionProvider'],
     )
-    logging.getLogger('uvicorn.error.biometrics').info('[PAD] Modelo anti-spoof cargado en CPU')
+    log.info('[PAD] Modelo anti-spoof cargado en CPU')
 except Exception as error:
-    logging.getLogger('uvicorn.error.biometrics').error(
+    log.error(
         '[PAD] No se pudo cargar anti-spoof: tipo de error=%s', type(error).__name__
     )
     # La API permanece disponible; la prueba de vida responderá 503.

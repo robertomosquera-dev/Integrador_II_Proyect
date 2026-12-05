@@ -228,9 +228,9 @@ def test_face_login_rejects_low_similarity(
     auth_service.user_service.activate_user(user.id, activation_code(user.id))
     recognizer = Mock()
     recognizer.match.return_value = 0.45
-    monkeypatch.setattr("auth.service.reconocedor", recognizer)
+    monkeypatch.setattr("biometrics.landing_models.reconocedor", recognizer)
     monkeypatch.setattr(
-        "auth.service.generar_embedding",
+        "biometrics.identity.generar_embedding",
         Mock(return_value=np.ones((1, 128), dtype=np.float32)),
     )
 

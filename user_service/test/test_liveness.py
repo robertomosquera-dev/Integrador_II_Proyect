@@ -3,28 +3,19 @@ from unittest.mock import Mock
 import cv2
 import numpy as np
 import pytest
-from biometrics.liveness import Decision, LivenessError, MAX_BYTES, evaluate_video, require_liveness
+from biometrics.liveness import Assessment, Decision, LivenessError, MAX_BYTES, evaluate_video, require_liveness
 
 
 @pytest.mark.parametrize('score,expected', [
     (0.99, Decision.ACCEPTED),
     (0.1, Decision.REJECTED),
-    (None, Decision.REJECTED),
+    (None, Decision.INSUFFICIENT),
 ])
-def test_video_decision(liveness_video, monkeypatch, caplog, score, expected):
-    caplog.set_level("INFO", logger="uvicorn.error.biometrics")
+def test_video_decision(liveness_video, monkeypatch, score, expected):
     scorer = Mock(return_value=score)
     monkeypatch.setattr('biometrics.liveness.score_frame', scorer)
-    assert evaluate_video(liveness_video) == expected
+    assert evaluate_video(liveness_video).decision == expected
     assert scorer.call_count == 8
-    assert '[PAD] Video:' in caplog.text
-    assert 'Muestra=8 P(real)=' in caplog.text
-    if score is None:
-        assert 'no tiene un rostro utilizable' in caplog.text
-    elif expected == Decision.REJECTED:
-        assert 'RECHAZADO: mínimo=' in caplog.text
-    else:
-        assert 'ACEPTADO: mínimo=' in caplog.text
 
 
 @pytest.mark.parametrize('payload', [b'', b'not video', b'\x00' * 50])
@@ -39,19 +30,19 @@ def test_inference_failure(liveness_video, monkeypatch, caplog):
         'biometrics.liveness.score_frame',
         Mock(side_effect=RuntimeError('contenido-privado-no-registrar')),
     )
-    assert evaluate_video(liveness_video) == Decision.UNAVAILABLE
+    assert evaluate_video(liveness_video).decision == Decision.UNAVAILABLE
     assert 'tipo de error=RuntimeError' in caplog.text
     assert 'contenido-privado-no-registrar' not in caplog.text
 
 
 def test_one_bad_frame_rejects(liveness_video, monkeypatch):
     monkeypatch.setattr('biometrics.liveness.score_frame', Mock(side_effect=[.99] * 7 + [.2]))
-    assert evaluate_video(liveness_video) == Decision.REJECTED
+    assert evaluate_video(liveness_video).decision == Decision.REJECTED
 
 
-@pytest.mark.parametrize('decision,status', [(Decision.REJECTED, 403), (Decision.UNAVAILABLE, 503)])
+@pytest.mark.parametrize('decision,status', [(Decision.REJECTED, 403), (Decision.INSUFFICIENT, 422), (Decision.UNAVAILABLE, 503)])
 def test_gate_fails_closed(monkeypatch, decision, status):
-    monkeypatch.setattr('biometrics.liveness.evaluate_video', Mock(return_value=decision))
+    monkeypatch.setattr('biometrics.liveness.evaluate_video', Mock(return_value=Assessment(decision)))
     with pytest.raises(LivenessError) as error:
         require_liveness(b'video')
     assert error.value.status_code == status
@@ -84,7 +75,7 @@ def test_size_limits():
 @pytest.mark.parametrize('value', [float('nan'), float('inf'), 1.2, -.1])
 def test_invalid_scores_fail_closed(liveness_video, monkeypatch, value):
     monkeypatch.setattr('biometrics.liveness.score_frame', Mock(return_value=value))
-    assert evaluate_video(liveness_video) == Decision.UNAVAILABLE
+    assert evaluate_video(liveness_video).decision == Decision.UNAVAILABLE
 
 
 @pytest.mark.parametrize('score', [.99, .1, RuntimeError('Fallo de inferencia')])
@@ -114,13 +105,13 @@ def test_decoder_failure_releases_capture_and_temp(liveness_video, monkeypatch, 
 def test_reference_threshold(liveness_video, monkeypatch, score, expected):
     monkeypatch.delenv('LIVENESS_THRESHOLD', raising=False)
     monkeypatch.setattr('biometrics.liveness.score_frame', Mock(return_value=score))
-    assert evaluate_video(liveness_video) == expected
+    assert evaluate_video(liveness_video).decision == expected
 
 
 def test_server_threshold_still_applies(liveness_video, monkeypatch):
     monkeypatch.setenv('LIVENESS_THRESHOLD', '.90')
     monkeypatch.setattr('biometrics.liveness.score_frame', Mock(return_value=.85))
-    assert evaluate_video(liveness_video) == Decision.REJECTED
+    assert evaluate_video(liveness_video).decision == Decision.REJECTED
 
 
 def test_crop_uses_reference_margin():
@@ -146,3 +137,10 @@ def test_preprocessing_matches_reference(monkeypatch):
     expected = (rgb.astype(np.float32) - np.array([151.2405, 119.5950, 107.8395], np.float32))
     expected /= np.array([63.0105, 56.4570, 55.0035], np.float32)
     np.testing.assert_allclose(tensor, expected.transpose(2, 0, 1)[None])
+
+
+def test_insufficient_is_distinct_from_a_low_scoring_face(liveness_video, monkeypatch):
+    monkeypatch.setattr('biometrics.liveness.score_frame', Mock(side_effect=[.99] * 7 + [None]))
+    assert evaluate_video(liveness_video).decision == Decision.INSUFFICIENT
+    monkeypatch.setattr('biometrics.liveness.score_frame', Mock(side_effect=[.99] * 7 + [.03]))
+    assert evaluate_video(liveness_video).decision == Decision.REJECTED

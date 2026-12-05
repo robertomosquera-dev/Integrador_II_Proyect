@@ -1,4 +1,5 @@
 """PAD sobre fotogramas; no garantiza la detección de cualquier reproducción."""
+from dataclasses import dataclass
 from enum import Enum
 import logging
 import os
@@ -20,7 +21,14 @@ FRAME_SAMPLES = 8
 class Decision(str, Enum):
     ACCEPTED = 'accepted'
     REJECTED = 'rejected'
+    INSUFFICIENT = 'insufficient'
     UNAVAILABLE = 'unavailable'
+
+
+@dataclass(frozen=True)
+class Assessment:
+    decision: Decision
+    frames: tuple[np.ndarray, ...] = ()
 
 
 class LivenessError(ExceptionHandlers):
@@ -148,8 +156,17 @@ def score_frame(frame, detector):
     return float(output[0, 0])  # [real, spoof]; la salida ya contiene probabilidades.
 
 
-def evaluate_video(video):
-    log.info('[PAD] Inicio de evaluación: bytes=%d', len(video))
+def frame_variation(frames):
+    """Variación de luminancia global, reducida para atenuar el ruido de compresión."""
+    def signature(frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA).astype(np.int16)
+
+    reference = signature(frames[0])
+    return max(float(np.abs(signature(frame) - reference).mean()) for frame in frames[1:])
+
+
+def evaluate_video(video) -> Assessment:
     validate_size(video)
     try:
         with tempfile.NamedTemporaryFile(suffix='.mp4', prefix='liveness-') as temporary:
@@ -159,43 +176,43 @@ def evaluate_video(video):
 
         if landing_models.anti_spoof is None:
             log.error('[PAD] Modelo anti-spoof no disponible; revisar el log de carga')
-            return Decision.UNAVAILABLE
-        # La demo rechaza P(spoof) > 0.4: equivalente a exigir P(real) >= 0.6.
+            return Assessment(Decision.UNAVAILABLE)
         threshold = float(os.getenv('LIVENESS_THRESHOLD', '.60'))
-        if not np.isfinite(threshold) or not .5 < threshold <= 1:
-            log.error('[PAD] LIVENESS_THRESHOLD inválido; debe cumplir 0.5 < umbral <= 1')
-            return Decision.UNAVAILABLE
+        min_variation = float(os.getenv('LIVENESS_MIN_VARIATION', '1.0'))
+        if not (.5 < threshold <= 1 and 0 < min_variation <= 255):
+            log.error('[PAD] Configuración de prueba de vida inválida')
+            return Assessment(Decision.UNAVAILABLE)
 
         detector = landing_models.crear_detector()
-        scores = []
-        for index, frame in enumerate(frames, start=1):
-            log.info('[PAD] Evaluando muestra=%d/%d', index, len(frames))
-            score = score_frame(frame, detector)
-            scores.append(score)
-            log.info('[PAD] Muestra=%d P(real)=%s umbral=%.4f', index, score, threshold)
-        if any(score is None for score in scores):
-            log.warning('[PAD] RECHAZADO: al menos una muestra no tiene un rostro utilizable')
-            return Decision.REJECTED
-        if any(not np.isfinite(score) or not 0 <= score <= 1 for score in scores):
+        scores = [score_frame(frame, detector) for frame in frames]
+        valid = [score for score in scores if score is not None]
+        if any(not np.isfinite(score) or not 0 <= score <= 1 for score in valid):
             log.error('[PAD] Evaluación no disponible: puntuación inválida')
-            return Decision.UNAVAILABLE
-        if min(scores) >= threshold:
-            log.info('[PAD] ACEPTADO: mínimo=%.6f umbral=%.4f', min(scores), threshold)
-            return Decision.ACCEPTED
-        log.warning('[PAD] RECHAZADO: mínimo=%.6f umbral=%.4f; todas las muestras deben superar el umbral', min(scores), threshold)
-        return Decision.REJECTED
+            return Assessment(Decision.UNAVAILABLE)
+        if len(valid) != FRAME_SAMPLES:
+            log.info('[PAD] Captura insuficiente: %d/%d muestras con un rostro utilizable', len(valid), FRAME_SAMPLES)
+            return Assessment(Decision.INSUFFICIENT)
+        if min(valid) < threshold:
+            log.info('[PAD] Rechazado por el clasificador')
+            return Assessment(Decision.REJECTED)
+        if frame_variation(frames) < min_variation:
+            log.info('[PAD] Rechazado por falta de variación visual')
+            return Assessment(Decision.REJECTED)
+        log.info('[PAD] Captura aceptada')
+        return Assessment(Decision.ACCEPTED, tuple(frames))
     except LivenessError:
         raise
     except Exception as error:
         log.error('[PAD] Evaluación no disponible: tipo de error=%s', type(error).__name__)
-        return Decision.UNAVAILABLE
+        return Assessment(Decision.UNAVAILABLE)
 
 
-def require_liveness(video):
-    decision = evaluate_video(video)
-    if decision == Decision.REJECTED:
-        log.warning('[PAD] Operación detenida antes de identificación facial (403)')
+def require_liveness(video) -> tuple[np.ndarray, ...]:
+    assessment = evaluate_video(video)
+    if assessment.decision == Decision.INSUFFICIENT:
+        raise LivenessError(422, 'Captura insuficiente. Repite el video con un solo rostro visible.')
+    if assessment.decision == Decision.REJECTED:
         raise LivenessError(403, 'Prueba de vida rechazada')
-    if decision != Decision.ACCEPTED:
-        log.error('[PAD] Operación detenida antes de identificación facial (503)')
+    if assessment.decision != Decision.ACCEPTED:
         raise LivenessError(503, 'Evaluación de prueba de vida no disponible')
+    return assessment.frames

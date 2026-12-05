@@ -3,6 +3,7 @@ from uuid import UUID, uuid7
 
 import numpy as np
 import pytest
+from biometrics.identity import InvalidCapture
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -69,8 +70,8 @@ def test_register_user_creates_account_with_user_permissions(
     detector.detect.return_value = (1, np.zeros((1, 15), dtype=np.float32))
     embedding = np.arange(128, dtype=np.float32).reshape(1, 128)
     generate_embedding = Mock(return_value=embedding)
-    monkeypatch.setattr("auth.service.detector", detector)
-    monkeypatch.setattr("auth.service.generar_embedding", generate_embedding)
+    monkeypatch.setattr("biometrics.landing_models.crear_detector", lambda: detector)
+    monkeypatch.setattr("biometrics.identity.generar_embedding", generate_embedding)
 
     response = auth_client.post(
         "/auth/register/user",
@@ -117,7 +118,7 @@ def test_register_user_rejects_invalid_image(
     registration_request: UserRequest,
     db_session: Session,
 ):
-    with pytest.raises(ValueError, match="No se puedo cargar"):
+    with pytest.raises(InvalidCapture, match="No se pudo cargar"):
         auth_service.register_user(registration_request, b"imagen-invalida", b"")
 
     assert db_session.scalar(
@@ -132,7 +133,7 @@ def test_register_user_rejects_photo_without_face(
     registration_image: bytes,
     db_session: Session,
 ):
-    with pytest.raises(ValueError, match="No se detectó ningún rostro"):
+    with pytest.raises(InvalidCapture, match="No se detectó ningún rostro"):
         auth_service.register_user(registration_request, registration_image, b"")
 
     assert db_session.scalar(
@@ -150,9 +151,9 @@ def test_register_user_rejects_multiple_faces(
 ):
     detector = Mock()
     detector.detect.return_value = (2, np.zeros((2, 15), dtype=np.float32))
-    monkeypatch.setattr("auth.service.detector", detector)
+    monkeypatch.setattr("biometrics.landing_models.crear_detector", lambda: detector)
 
-    with pytest.raises(ValueError, match="Solo se permite un rostro"):
+    with pytest.raises(InvalidCapture, match="Solo se permite un rostro"):
         auth_service.register_user(registration_request, registration_image, b"")
 
     assert db_session.scalar(

@@ -31,6 +31,7 @@ from .exceptions import AuthenticationError
 from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest, SessionJWT
 from .service import AuthService
 from biometrics.liveness import MAX_BYTES, validate_size
+from exception_handlers import ErrorResponse
 
 from .account_client import provision_account
 from .schemas import RegistrationActivationRequest, RegistrationResponse, UserLoginResponse
@@ -40,6 +41,13 @@ jwks_router = APIRouter(tags=["Autenticación"])
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 DeviceChangeServiceDep = Annotated[DeviceChangeService, Depends(get_device_change_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+BIOMETRIC_ERRORS = {
+    403: {"model": ErrorResponse, "description": "Prueba de vida rechazada"},
+    413: {"model": ErrorResponse, "description": "Archivo biométrico demasiado grande"},
+    503: {"model": ErrorResponse, "description": "Evaluación biométrica no disponible"},
+}
 
 
 def _read_video(upload: UploadFile) -> bytes:
@@ -107,6 +115,7 @@ def register_admin(
     "/register/user",
     response_model=RegistrationResponse,
     status_code=status.HTTP_201_CREATED,
+    responses=BIOMETRIC_ERRORS,
 )
 def register_user(
     response: Response,
@@ -195,6 +204,7 @@ def regenerate_activation_code(user_id: UUID, service: UserServiceDep) -> None:
     '/login/face',
     response_model=UserLoginResponse,
     status_code=status.HTTP_200_OK,
+    responses={401: {"description": "Identidad, dispositivo o cuenta rechazados"}, **BIOMETRIC_ERRORS},
 )
 async def login_with_face(
     mac_id : Annotated[str, Form(description="El mac del andrid del usuario")],

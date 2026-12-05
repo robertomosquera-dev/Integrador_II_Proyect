@@ -1,5 +1,7 @@
 # User Service
 
+[Arrancar toda la plataforma con Docker Compose](docs/docker-local.md)
+
 Servicio de usuarios, administradores y autenticación desarrollado con FastAPI y PostgreSQL. Usa JWT firmados con RSA para autenticación y permisos asociados a cada cuenta.
 
 ## Preparación

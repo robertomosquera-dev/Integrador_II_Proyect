@@ -228,7 +228,7 @@ services:
     healthcheck:
       test:
       - CMD-SHELL
-      - wget -S -O /dev/null http://127.0.0.1:8086/v3/api-docs 2>&1 | grep -q '401 Unauthorized'
+      - wget -S -O /dev/null http://127.0.0.1:8086/v3/api-docs 2>&1 | grep -Eq 'HTTP/[0-9.]+ 401( |$)'
       interval: 10s
       timeout: 8s
       retries: 20

@@ -122,6 +122,8 @@ Para ambos flujos biométricos usa un video de 1 a 10 segundos, 5 a 60 FPS, entr
 
 ## 5. Cambio de dispositivo
 
+El [informe de cambio de dispositivo](android-device-change.md) detalla la secuencia completa, los contratos y la recuperación en Android.
+
 Si el login por credenciales responde `202`, conserva temporalmente su `DeviceChangeRequired`:
 
 ```json

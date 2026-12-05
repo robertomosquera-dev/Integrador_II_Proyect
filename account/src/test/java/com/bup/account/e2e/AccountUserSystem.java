@@ -105,6 +105,11 @@ class AccountUserSystem {
                 System.out.println("Compose validated: browser, registration, JWT, replay, ledger, Kafka delivery and restart");
             } finally {
                 stack.run("down");
+                // Only volumes created by this randomly named test project contain its fixtures.
+                for (String volume : command(java.util.List.of("docker", "volume", "ls", "-q", "--filter",
+                        "label=com.docker.compose.project=" + project), Map.of()).lines().toList()) {
+                    command(java.util.List.of("docker", "volume", "rm", volume), Map.of());
+                }
                 deleteTree(temp);
             }
         }

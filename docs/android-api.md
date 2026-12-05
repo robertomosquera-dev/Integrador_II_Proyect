@@ -158,6 +158,8 @@ Rutas protegidas con el JWT de usuario.
 
 ## 7. Cuenta bancaria, productos y movimientos
 
+La [guía de cuenta, productos e historial](android-banking.md) detalla los contratos y cómo conectarlos a las pantallas del frontend.
+
 Todas las rutas se llaman con JWT de usuario. Los GET requieren `users.read`. Los cambios de estado requieren `users.status.update`. Crear, editar alias y validar producto requieren `users.update`.
 
 | Acción | Ruta y entrada | Respuesta |

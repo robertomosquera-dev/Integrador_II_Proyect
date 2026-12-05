@@ -165,4 +165,6 @@ En Android, elige un cliente que admita WebSocket de texto con `v12.stomp` y pue
 | Gateway y panel | `application.yaml` enruta los handshakes y las dos operaciones públicas de Notification. `api/realtime.js` gestiona STOMP, recibos y reconexión. `accounts-view.js` observa el producto seleccionado y agrupa las consultas de saldo. |
 | Docker | `compose.yaml` y `Services/kafka-topics.sh` configuran el topic, orígenes públicos, tiempos y conexiones por DNS interno. Notification solo monta la clave pública. |
 
+Para el perfil local, Gateway usa `ACCOUNT_WS_URL=ws://localhost:8082`, `NOTIFICATION_WS_URL=ws://localhost:8086` y `NOTIFICATION_SERVICE_URL=http://localhost:8086` si esas variables se omiten. Dentro de Compose los valores apuntan al DNS interno. `NOTIFICATION_JWT_PUBLIC_KEY`, `NOTIFICATION_JWT_ISSUER` y `NOTIFICATION_JWT_AUDIENCE` seleccionan la clave pública y el contrato JWT compartido. `REALTIME_AUTH_TIMEOUT_MS` y `REALTIME_HEARTBEAT_MS` ajustan los tiempos de Account y Notification.
+
 Esta versión utiliza una réplica de Account y una de Notification. Kafka y el WebSocket pueden repetir mensajes. El socket entrega novedades mientras la aplicación está conectada y la recuperación se realiza por HTTP.

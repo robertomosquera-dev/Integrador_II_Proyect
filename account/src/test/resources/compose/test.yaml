@@ -1,6 +1,6 @@
 services:
   gateway:
-    ports: !override ["127.0.0.1::8080"]
+    ports: !override ["127.0.0.1:${GATEWAY_PORT:?}:8080"]
   kafka-ui:
     ports: !override ["127.0.0.1::8080"]
   notification:

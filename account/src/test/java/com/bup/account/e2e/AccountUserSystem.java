@@ -46,7 +46,7 @@ class AccountUserSystem {
                 "--format", "{{(index .IPAM.Config 0).Gateway}}"), Map.of());
         Path temp = Files.createTempDirectory("bank-compose-browser-");
         try (var resend = new ResendTestServer(bridge)) {
-            var stack = new ComposeStack(project, resend.url());
+            var stack = new ComposeStack(project, resend.url(), freePort());
             try {
                 stack.run("config", "--quiet");
                 stack.run("up", "-d", "--build", "--wait", "--wait-timeout", "300");
@@ -91,9 +91,8 @@ class AccountUserSystem {
                 assertEquals(first.id(), getJson(http, users + "/users/me", sender, 200).get("id"));
                 runAdminBrowser(Map.of("mode","admin-compose","gateway",gateway,"email",ADMIN_EMAIL,
                         "password",ADMIN_PASSWORD,"target",first.id()),temp.resolve("browser.log"));
-                postJson(http, accounts + "/admin/products/" + source.get("id") + "/credit",
-                        loginAdmin(http, users), "{\"amount\":1000}", 200);
-                String operation = verifyTransferHttp(http, gateway, sender, recipient, source, destination);
+                String operation = verifyRealtime(http, stack, gateway, sender, recipient, loginAdmin(http, users),
+                        first.id(), source, destination);
                 assertTrue(resend.await(first.email(), "Transferencia completada", 1).path("html").asString().contains(operation));
                 assertEquals("1", stack.sql("transaction", "SELECT count(*) FROM transfer_request"));
                 assertEquals("2", stack.sql("account_service", "SELECT count(*) FROM accounts"));
@@ -101,13 +100,15 @@ class AccountUserSystem {
                 stack.run("down");
                 stack.run("up", "-d", "--wait", "--wait-timeout", "300");
                 gateway = stack.gateway();
+                assertRecoveredInbox(http, gateway + "/api/notification/notifications", sender, operation);
+                assertRecoveredInbox(http, gateway + "/api/notification/notifications", recipient, operation);
                 assertGatewayOpenApi(http, gateway);
                 assertSummary(getJson(http, gateway + "/api/account/accounts/me/summary", sender, 200), "750");
                 assertSummary(getJson(http, gateway + "/api/account/accounts/me/summary", recipient, 200), "250");
                 assertEquals("1", stack.sql("transaction", "SELECT count(*) FROM transfer_request"));
                 assertEquals("7", stack.sql("users_bank", "SELECT count(*) FROM permissions"));
                 assertEquals("5", stack.sql("notification_service", "SELECT count(*) FROM notification_delivery WHERE status='SENT'"));
-                System.out.println("Compose validated: browser, registration, JWT, replay, ledger, Kafka delivery and restart");
+                System.out.println("Compose validated: browser, registration, JWT, STOMP privacy and expiry, replay, ledger, Kafka delivery and restart");
             } finally {
                 stack.run("down");
                 // Only volumes created by this randomly named test project contain its fixtures.
@@ -120,12 +121,167 @@ class AccountUserSystem {
         }
     }
 
-    private record ComposeStack(String project, String resendUrl) {
+    private static String verifyRealtime(HttpClient http, ComposeStack stack, String gateway, String sender,
+            String recipient, String admin, String owner, Map<String, Object> source,
+            Map<String, Object> destination) throws Exception {
+        String inbox = gateway + "/api/notification/notifications";
+        String accounts = gateway + "/api/account";
+        send(http, inbox + "/me", "GET", null, null, null, 401);
+        send(http, inbox + "/me", "GET", admin, null, null, 403);
+        send(http, inbox + "/me?size=101", "GET", sender, null, null, 400);
+        send(http, gateway + "/api/notification/send", "POST", admin, null, null, 403);
+        assertThrows(java.util.concurrent.CompletionException.class, () -> http.newWebSocketBuilder()
+                .subprotocols("v12.stomp").header("Origin", "https://untrusted.example")
+                .buildAsync(URI.create(gateway.replaceFirst("^http", "ws") + "/ws/account"), new java.net.http.WebSocket.Listener() {}).join());
+        String wsAccount = "/ws/account", wsNotice = "/ws/notifications";
+        try (var bad = new StompProbe(http, gateway, wsNotice)) {
+            bad.send("CONNECT\naccept-version:1.2\nAuthorization:Bearer invalid\n\n");
+            bad.expectPolicyClose();
+        }
+        try (var bad = new StompProbe(http, gateway, wsAccount)) {
+            bad.send("SUBSCRIBE\nid:before\ndestination:/user/queue/movements\n\n");
+            bad.expectPolicyClose();
+        }
+        try (var bad = new StompProbe(http, gateway, wsAccount)) {
+            bad.connect(sender);
+            bad.send("SUBSCRIBE\nid:forbidden\ndestination:/topic/global\n\n");
+            bad.expectPolicyClose();
+        }
+        try (var bad = new StompProbe(http, gateway, wsAccount)) {
+            bad.connect(sender);
+            bad.send("SEND\ndestination:/app/admin/products/observe\n\n{}");
+            bad.expectPolicyClose();
+        }
+        verifySocketLifetime(http, stack, gateway, owner);
+        try (var debit = new StompProbe(http, gateway, wsAccount);
+                var credit = new StompProbe(http, gateway, wsAccount);
+                var observed = new StompProbe(http, gateway, wsAccount);
+                var notices = new StompProbe(http, gateway, wsNotice)) {
+            debit.connect(sender);
+            debit.subscribe("/user/queue/movements", "debit");
+            credit.connect(recipient);
+            credit.subscribe("/user/queue/movements", "credit");
+            observed.connect(admin);
+            observed.subscribe("/user/queue/admin-movements", "observed");
+            observed.observe(source.get("id").toString());
+            notices.connect(sender);
+            notices.subscribe("/user/queue/notifications", "notices");
+
+            postJson(http, accounts + "/admin/products/" + source.get("id") + "/credit",
+                    admin, "{\"amount\":1000}", 200);
+            var funding = movement(debit, source.get("id"), "CREDIT");
+            assertEquals(funding, movement(observed, source.get("id"), "CREDIT"));
+            assertEquals(funding.get("operationId"), notice(notices).get("operationId"));
+            credit.expectQuiet();
+
+            String operation = verifyTransferHttp(http, gateway, sender, recipient, source, destination);
+            var sent = movement(debit, source.get("id"), "DEBIT");
+            assertEquals(operation, sent.get("operationId"));
+            assertEquals("250.0000", sent.get("amount"));
+            assertEquals("750.0000", sent.get("balanceAfter"));
+            assertEquals(sent, movement(observed, source.get("id"), "DEBIT"));
+            assertEquals(operation, movement(credit, destination.get("id"), "CREDIT").get("operationId"));
+            var notice = notice(notices);
+            assertEquals(operation, notice.get("operationId"));
+            String noticeId = notice.get("id").toString();
+            assertNull(notice.get("userId"));
+            send(http, inbox + "/" + noticeId + "/read", "PATCH", recipient, null, null, 404);
+            var read = json(send(http, inbox + "/" + noticeId + "/read", "PATCH", sender, null, null, 200).body());
+            assertNotNull(read.get("readAt"));
+            assertEquals(read, json(send(http, inbox + "/" + noticeId + "/read", "PATCH", sender, null, null, 200).body()));
+            var observedHistory = getJson(http, accounts + "/admin/users/" + owner + "/products/"
+                    + source.get("id") + "/history", admin, 200);
+            assertTrue(observedHistory.get("content").toString().contains(operation));
+
+            try (var reconnected = new StompProbe(http, gateway, wsNotice)) {
+                reconnected.connect(recipient);
+                reconnected.subscribe("/user/queue/notifications", "recover");
+                assertRecoveredInbox(http, inbox, recipient, operation);
+            }
+
+            String replay = stack.sql("account_service", """
+                    SELECT jsonb_set(payload, '{eventId}', to_jsonb(gen_random_uuid()))::text
+                    FROM account_event_outbox WHERE event_type='PRODUCT_MOVEMENT_CREATED'
+                    AND payload->>'movementId'='%s'
+                    """.formatted(sent.get("movementId")));
+            assertFalse(replay.isBlank());
+            stack.run("exec", "-T", "kafka", "bash", "-ec",
+                    "printf '%s\\n' \"$1\" | /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:29092 --topic account.movements.created",
+                    "replay", replay);
+            assertEquals(sent, movement(debit, source.get("id"), "DEBIT"));
+            notices.expectQuiet();
+            credit.expectQuiet();
+            assertRecoveredInbox(http, inbox, sender, operation);
+            return operation;
+        }
+    }
+
+    private static void verifySocketLifetime(HttpClient http, ComposeStack stack, String gateway, String userId) throws Exception {
+        String shortToken = stack.run("exec", "-T", "user-service", "python", "-c", """
+                from datetime import datetime, timedelta, timezone
+                from uuid import UUID
+                from security.keys import load_private_key
+                from security.tokens import create_access_token
+                import jwt
+                now = datetime.now(timezone.utc)
+                token = create_access_token(UUID('%s'), 'user', 'Prueba STOMP', ['users.read'])
+                claims = jwt.decode(token, options={'verify_signature': False})
+                claims['exp'] = now + timedelta(seconds=8)
+                print(jwt.encode(claims, load_private_key(), algorithm='RS256'))
+                """.formatted(userId));
+        try (var connected = new StompProbe(http, gateway, "/ws/account");
+                var unauthenticated = new StompProbe(http, gateway, "/ws/notifications")) {
+            connected.connect(shortToken);
+            connected.subscribe("/user/queue/movements", "expires");
+            unauthenticated.expectPolicyClose();
+            connected.expectPolicyClose();
+        }
+        try (var expired = new StompProbe(http, gateway, "/ws/account")) {
+            expired.send("CONNECT\naccept-version:1.2\nAuthorization:Bearer " + shortToken + "\n\n");
+            expired.expectPolicyClose();
+        }
+    }
+
+    private static Map<?, ?> notice(StompProbe probe) throws Exception {
+        var event = json(probe.message());
+        assertEquals("NOTIFICATION_CREATED", event.get("eventType"));
+        return (Map<?, ?>) event.get("data");
+    }
+
+    private static Map<String, Object> movement(StompProbe probe, Object product, String direction) throws Exception {
+        var event = json(probe.message());
+        assertEquals("PRODUCT_MOVEMENT_CREATED", event.get("eventType"));
+        assertNull(event.get("ownerUserId"));
+        @SuppressWarnings("unchecked")
+        var data = (Map<String, Object>) event.get("data");
+        assertEquals(product, data.get("productId"));
+        assertEquals(direction, data.get("direction"));
+        assertInstanceOf(String.class, data.get("amount"));
+        assertInstanceOf(String.class, data.get("balanceAfter"));
+        return data;
+    }
+
+    private static void assertRecoveredInbox(HttpClient http, String inbox, String token, String operation) throws Exception {
+        long matches = 0;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        do {
+            var page = getJson(http, inbox + "/me", token, 200);
+            var content = (java.util.List<?>) page.get("content");
+            matches = content.stream().filter(row -> operation.equals(((Map<?, ?>) row).get("operationId"))).count();
+            assertFalse(page.toString().contains("VERIFICATION_CODE"));
+            assertTrue(content.stream().anyMatch(row -> "WELCOME".equals(((Map<?, ?>) row).get("type"))));
+            if (matches != 0) break;
+            Thread.sleep(200);
+        } while (System.nanoTime() < deadline);
+        assertEquals(1, matches);
+    }
+
+    private record ComposeStack(String project, String resendUrl, int gatewayPort) {
         String run(String... args) throws Exception {
             var cli = new java.util.ArrayList<>(java.util.List.of("docker","compose","-p",project,
                     "-f","compose.yaml","-f","account/src/test/resources/compose/test.yaml"));
             cli.addAll(java.util.List.of(args));
-            return command(cli, Map.of("COMPOSE_TEST_RESEND_URL",resendUrl));
+            return command(cli, Map.of("COMPOSE_TEST_RESEND_URL",resendUrl, "GATEWAY_PORT", Integer.toString(gatewayPort)));
         }
 
         String sql(String database, String query) throws Exception {
@@ -429,16 +585,23 @@ class AccountUserSystem {
         Path temp = Files.createTempDirectory("transaction-e2e-");
         Process account = null, transaction = null, gateway = null;
         try (var accountDb = PostgreSqlTestConfiguration.newPostgresContainer();
-                var transactionDb = new PostgreSQLContainer<>("postgres:16-alpine")) {
+                var transactionDb = new PostgreSQLContainer<>("postgres:16-alpine");
+                var kafka = new org.testcontainers.kafka.KafkaContainer("apache/kafka:3.7.0")) {
             accountDb.start();
             transactionDb.start();
+            kafka.start();
+            createNotificationTopics(kafka.getBootstrapServers());
+            int gatewayPort = freePort();
+            String base = "http://127.0.0.1:" + gatewayPort;
             int accountPort = freePort();
             String accountUrl = "http://127.0.0.1:" + accountPort;
             var accountEnv =
                     accountEnvironment(
                             accountDb, UUID.randomUUID().toString(), TestAuth.PUBLIC_KEY);
             accountEnv.put("ACCOUNT_PORT", String.valueOf(accountPort));
-            accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED", "false");
+            accountEnv.put("ACCOUNT_OUTBOX_DISPATCH_ENABLED", "true");
+            accountEnv.put("KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers());
+            accountEnv.put("REALTIME_ORIGINS", base);
             account = startAccount(accountEnv, temp.resolve("account.log"));
             awaitHttp(accountUrl + "/v3/api-docs", account);
 
@@ -474,13 +637,16 @@ class AccountUserSystem {
                             txEnv,
                             temp.resolve("transaction.log"));
             awaitHttp(transactionUrl + "/v3/api-docs", transaction);
-            int gatewayPort = freePort();
             var gatewayEnv =
                     Map.of(
                             "GATEWAY_PORT",
                             String.valueOf(gatewayPort),
                             "ACCOUNT_SERVICE_URL",
                             accountUrl,
+                            "ACCOUNT_WS_URL",
+                            accountUrl.replaceFirst("^http", "ws"),
+                            "REALTIME_ORIGINS",
+                            base,
                             "TRANSACTION_SERVICE_URL",
                             transactionUrl,
                             "GATEWAY_SECURITY_PUBLIC_KEY",
@@ -490,7 +656,6 @@ class AccountUserSystem {
                             "GATEWAY_SECURITY_AUDIENCE",
                             AUDIENCE);
             gateway = startGateway(gatewayEnv, temp.resolve("gateway.log"));
-            String base = "http://127.0.0.1:" + gatewayPort;
             awaitHttp(base + "/swagger-ui/index.html", gateway);
             HttpClient http = HttpClient.newHttpClient();
             var spec = getJson(http, base + "/openapi/transaction", null, 200);
@@ -500,56 +665,29 @@ class AccountUserSystem {
                     ((java.util.List<Map<String, Object>>) spec.get("servers"))
                             .getFirst()
                             .get("url"));
-            String accounts = base + "/api/account", transfers = base + "/api/transaction";
+            String accounts = base + "/api/account";
             String sender = TestAuth.token(UUID.randomUUID(), false),
                     recipient = TestAuth.token(UUID.randomUUID(), false);
             for (String user : java.util.List.of(sender, recipient))
                 send(http, accounts + "/accounts", "POST", user, null, null, 201);
             var source = list(http, accounts + "/products", sender, 200).getFirst();
             var dest = list(http, accounts + "/products", recipient, 200).getFirst();
-            postJson(
-                    http,
-                    accounts + "/admin/products/" + source.get("id") + "/credit",
-                    TestAuth.token(TestAuth.ADMIN, true),
-                    "{\"amount\":1000}",
-                    200);
-            String body =
-                    """
-                    {"productAccountNumber":"%s","destinationAccountNumber":"%s","destinationCip":"%s","amount":250,"currency":"PEN"}
-                    """
-                            .formatted(
-                                    source.get("cardNumber"),
-                                    dest.get("cardNumber"),
-                                    dest.get("cip"));
-            String key = UUID.randomUUID().toString();
-            var created = postTransfer(http, transfers, sender, key, body, 201);
-            String operation = (String) created.get("operationId");
-            assertNotNull(operation);
-            assertEquals("COMPLETED", created.get("status"));
-            var verifiedDestination = getJson(http, accounts + "/products/destinations/" + dest.get("cip"), sender, 200);
-            var recent = list(http, transfers + "/transfers/recipients/recent", sender, 200);
-            assertEquals(1, recent.size());
-            assertEquals(dest.get("cip"), recent.getFirst().get("destinationCip"));
-            assertEquals(dest.get("cardNumber"), recent.getFirst().get("destinationAccountNumber"));
-            assertEquals(verifiedDestination.get("ownerFullName"), recent.getFirst().get("ownerFullName"));
-            assertNotNull(recent.getFirst().get("ownerFullName"));
-            assertEquals(true, recent.getFirst().get("available"));
-            assertNotNull(recent.getFirst().get("lastTransferAt"));
-            assertEquals(created, postTransfer(http, transfers, sender, key, body, 200));
-            assertEquals(recent, list(http, transfers + "/transfers/recipients/recent", sender, 200));
-            assertEquals(
-                    created,
-                    getJson(
-                            http,
-                            transfers + "/transfers/" + created.get("transferId"),
-                            sender,
-                            200));
-            assertSummary(getJson(http, accounts + "/accounts/me/summary", sender, 200), "750");
-            assertSummary(getJson(http, accounts + "/accounts/me/summary", recipient, 200), "250");
-            assertHistoryAndDetail(
-                    http, accounts, sender, (String) source.get("id"), operation, "DEBIT");
-            assertHistoryAndDetail(
-                    http, accounts, recipient, (String) dest.get("id"), operation, "CREDIT");
+            try (var senderProbe = new StompProbe(http, base, "/ws/account");
+                    var recipientProbe = new StompProbe(http, base, "/ws/account")) {
+                senderProbe.connect(sender);
+                senderProbe.subscribe("/user/queue/movements", "sender");
+                recipientProbe.connect(recipient);
+                recipientProbe.subscribe("/user/queue/movements", "recipient");
+                postJson(http, accounts + "/admin/products/" + source.get("id") + "/credit",
+                        TestAuth.token(TestAuth.ADMIN, true), "{\"amount\":1000}", 200);
+                assertEquals("SANDBOX_CREDIT", movement(senderProbe, source.get("id"), "CREDIT").get("operationType"));
+                String operation = verifyTransferHttp(http, base, sender, recipient, source, dest);
+                assertEquals(operation, movement(senderProbe, source.get("id"), "DEBIT").get("operationId"));
+                assertEquals(operation, movement(recipientProbe, dest.get("id"), "CREDIT").get("operationId"));
+                senderProbe.expectQuiet();
+                recipientProbe.expectQuiet();
+            }
+            System.out.println("Host transaction validated: real Gateway STOMP, Kafka, ledger and idempotency");
         } finally {
             stop(gateway);
             stop(transaction);
@@ -561,7 +699,7 @@ class AccountUserSystem {
     private static void createNotificationTopics(String bootstrap)throws Exception {
         try(var admin=org.apache.kafka.clients.admin.AdminClient.create(Map.of("bootstrap.servers",bootstrap))){
             var topics=new java.util.ArrayList<org.apache.kafka.clients.admin.NewTopic>();
-            for(String name:java.util.List.of("transfer.events","account.status.changed","user.verification.requested","user.lifecycle.events"))
+            for(String name:java.util.List.of("transfer.events","account.status.changed","account.movements.created","user.verification.requested","user.lifecycle.events"))
                 topics.add(new org.apache.kafka.clients.admin.NewTopic(name,name.startsWith("user.")?1:2,(short)1).configs(Map.of("retention.ms",name.equals("user.verification.requested")?"300000":"604800000")));
             admin.createTopics(topics).all().get(20,TimeUnit.SECONDS);
         }

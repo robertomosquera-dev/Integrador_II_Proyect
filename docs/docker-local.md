@@ -24,8 +24,7 @@ docker compose logs -f user-relay notification
 Utiliza un administrador activo. Si la base es nueva, ejecuta este comando desde la raíz. Los permisos ya están inicializados y la contraseña se solicita en la terminal.
 
 ```sh
-docker compose exec user-service python -c '
-from getpass import getpass
+docker compose exec -e PYTHONUTF8=1 user-service python -c '
 from database import SessionLocal
 from admins.repository import AdminRepository
 from admins.service import AdminService
@@ -34,10 +33,10 @@ from permissions.repository import PermissionRepository
 from permissions.service import PermissionService
 
 admin = AdminRequest(
-    names=input("Nombres "),
-    surnames=input("Apellidos "),
-    email=input("Correo "),
-    password=getpass("Contraseña "),
+    names="Roberto Alonso",
+    surnames="Mosquera Perales",
+    email="alonsogtp50@gmail.com",
+    password="Alonso-gtp1235",
     permissions=["admins.read", "users.status.manage"],
 )
 with SessionLocal.begin() as session:

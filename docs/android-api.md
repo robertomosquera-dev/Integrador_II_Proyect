@@ -20,6 +20,8 @@ El Compose local publica Gateway en el loopback del host. Para un teléfono fís
 
 ## 2. Registro y activación con acceso automático
 
+La [guía de verificación por código](android-registration-verification.md) detalla cómo conservar el contexto del alta, abrir sesión y recuperar el flujo en Android.
+
 1. Captura foto y video en un dispositivo. Envía `POST /api/user/auth/register/user` sin Bearer.
 2. La respuesta `201` trae el usuario en estado `inactive`. Conserva `id`, `registration_token`, `registration_expires_at` y el identificador de dispositivo mientras se completa la activación.
 3. El usuario ingresa el código del correo. Verifícalo con el cuerpo JSON de la sección de activación.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-for topic in transfer.events account.status.changed user.lifecycle.events user.verification.requested; do
+for topic in account.movements.created transfer.events account.status.changed user.lifecycle.events user.verification.requested; do
   retention=604800000
   partitions=2
   if [[ "$topic" == user.verification.requested ]]; then retention=300000; partitions=1; fi

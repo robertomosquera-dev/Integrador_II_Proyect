@@ -21,6 +21,11 @@ public class SecurityConfiguration {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(request -> "GET".equals(request.getMethod())
+                                && java.util.Set.of("/ws/account", "/ws/notifications").contains(request.getRequestURI())
+                                && "websocket".equalsIgnoreCase(request.getHeader("Upgrade"))).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/notification/notifications/me").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/api/notification/notifications/*/read").authenticated()
                         .requestMatchers("/internal/**", "/api/notification/**", "/openapi/notification", "/api/user/internal/**", "/api/account/internal/**", "/api/transaction/internal/**")
                         .denyAll()
                         .requestMatchers(HttpMethod.POST, "/api/account/transfers", "/api/account/transfers/")

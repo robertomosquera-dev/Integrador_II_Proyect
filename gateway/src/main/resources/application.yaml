@@ -15,7 +15,37 @@ spring:
     gateway:
       server:
         webmvc:
+          websocket:
+            allowed-origins: ${REALTIME_ORIGINS:http://localhost:8080,http://127.0.0.1:8080}
+            connect-timeout: 3s
+            send-time-limit: 5s
+            send-buffer-size-limit: 64KB
+            max-message-size: 16KB
           routes:
+            - id: account-websocket
+              uri: ${ACCOUNT_WS_URL:ws://localhost:8082}
+              predicates:
+                - Path=/ws/account
+            - id: notification-websocket
+              uri: ${NOTIFICATION_WS_URL:ws://localhost:8086}
+              predicates:
+                - Path=/ws/notifications
+            - id: notification-inbox-read
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/notification/notifications/me
+                - Method=GET
+              filters:
+                - StripPrefix=2
+                - RemoveRequestHeader=X-Notification-Token
+            - id: notification-inbox-mark
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/notification/notifications/{notificationId}/read
+                - Method=PATCH
+              filters:
+                - StripPrefix=2
+                - RemoveRequestHeader=X-Notification-Token
             - id: user-service
               uri: ${USER_SERVICE_URL:http://localhost:8000}
               predicates:

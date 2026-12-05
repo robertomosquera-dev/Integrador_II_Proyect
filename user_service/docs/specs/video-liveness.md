@@ -1,5 +1,7 @@
 # Prueba de vida por video (CDD / SDD)
 
+Para el contrato vigente de la validación conjunta, consulta la [especificación de validación biométrica](../../../docs/specs/biometric-validation.md). Este documento conserva la evidencia del cambio inicial.
+
 Contrato existente, sin renombrar campos: multipart POST /auth/register/user con
 `request` (JSON UserRequest), `face` (foto), `face_video` (video); POST
 /auth/login/face con `mac_id`, `face`, `face_video`. Ambos ya exigían video pero

@@ -70,17 +70,20 @@ class AccountUserSystem {
                 stack.run("exec", "-T", "user-service", "python", "-c", seed);
                 var first = register(http, users, assets.get("ACCOUNT_E2E_FACE"), assets.get("ACCOUNT_E2E_LIVE_VIDEO"), 1);
                 var second = register(http, users, assets.get("ACCOUNT_E2E_FACE"), assets.get("ACCOUNT_E2E_LIVE_VIDEO"), 2);
+                var sessions = new HashMap<String, Token>();
                 for (var user : java.util.List.of(first, second)) {
                     assertEquals("READY", user.registered().get("accountProvisioningStatus"));
                     var mail = resend.await(user.email(), "Tu código de verificación", 1);
                     var code = stack.sql("users_bank", "SELECT code FROM user_code_verification WHERE user_id='" + user.id() + "'");
                     assertFalse(code.isBlank());
                     assertTrue(mail.path("html").asString().contains(code));
-                    send(http, users + "/auth/users/" + user.id() + "/verify?code=" + code, "PATCH", null, null, null, 204);
+                    Token session = verifyRegistration(http, users, user, code);
+                    assertEquals("READY", session.provisioning());
+                    sessions.put(user.id(), session);
                     resend.await(user.email(), "Te damos la bienvenida a Banking Planning", 1);
                 }
-                String sender = login(http, users, first, USER_PASSWORD).value();
-                String recipient = login(http, users, second, USER_PASSWORD).value();
+                String sender = sessions.get(first.id()).value();
+                String recipient = sessions.get(second.id()).value();
                 var source = list(http, accounts + "/products", sender, 200).getFirst();
                 var destination = list(http, accounts + "/products", recipient, 200).getFirst();
                 assertInitialProduct(source);
@@ -93,6 +96,8 @@ class AccountUserSystem {
                 String operation = verifyTransferHttp(http, gateway, sender, recipient, source, destination);
                 assertTrue(resend.await(first.email(), "Transferencia completada", 1).path("html").asString().contains(operation));
                 assertEquals("1", stack.sql("transaction", "SELECT count(*) FROM transfer_request"));
+                assertEquals("2", stack.sql("account_service", "SELECT count(*) FROM accounts"));
+                assertEquals("2", stack.sql("users_bank", "SELECT count(*) FROM user_notification_outbox WHERE event_type='USER_ACTIVATED'"));
                 stack.run("down");
                 stack.run("up", "-d", "--wait", "--wait-timeout", "300");
                 gateway = stack.gateway();
@@ -322,11 +327,10 @@ class AccountUserSystem {
             relay = startProcess(java.util.List.of(USER.resolve(".venv/bin/python").toString(), "-B", "-m", "notifications.relay"), USER, userEnv, temp.resolve("user-relay-restarted.log"));
             notification = startNotification(notificationEnv, temp.resolve("notification.log"));
             awaitNotification(http, notificationUrl, notificationToken, notification);
-            activate(http, userApi, first.id(), userEnv, resend);
+            Token firstToken = activate(http, userApi, first, userEnv, resend);
             assertEquals(1, resend.matching(first.email(), "Tu código de verificación").size());
             resend.await(first.email(), "Te damos la bienvenida a Banking Planning", 1);
             assertNotificationCount(notificationDb, "status='SUPPRESSED' AND purpose='ACTIVATION' AND user_id='"+first.id()+"'", 1);
-            Token firstToken = login(http, userApi, first, USER_PASSWORD);
             assertEquals("READY", firstToken.provisioning());
             assertEquals(first.id(), getJson(http, userApi + "/users/me", firstToken.value(), 200).get("id"));
             Token firstFaceToken = loginFace(http, userApi, first, face, liveVideo);
@@ -350,7 +354,7 @@ class AccountUserSystem {
             UserData second = register(http, userApi, face, liveVideo, 2);
             assertEquals("PENDING", second.registered().get("accountProvisioningStatus"));
             assertUserPersisted(userEnv, second.id());
-            activate(http, userApi, second.id(), userEnv, resend);
+            assertEquals("PENDING", activate(http, userApi, second, userEnv, resend).provisioning());
             resend.await(second.email(), "Te damos la bienvenida a Banking Planning", 1);
 
             account = startAccount(accountEnv, temp.resolve("account-restarted.log"));
@@ -984,7 +988,7 @@ class AccountUserSystem {
         out.write(contents); out.write("\r\n".getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void activate(HttpClient http, String base, String userId, Map<String, String> env, ResendTestServer resend) throws Exception {
+    private static Token activate(HttpClient http, String base, UserData user, Map<String, String> env, ResendTestServer resend) throws Exception {
         String result = pythonSecret(env, """
                 import json
                 from sqlalchemy import select
@@ -995,7 +999,7 @@ class AccountUserSystem {
                     user=s.get(UserEntity, UUID('%s'))
                     code=s.scalar(select(UserCodeVerificationEntity).where(UserCodeVerificationEntity.user_id==user.id))
                     print(json.dumps({'code':code.code,'email':user.email,'expiresAt':code.expires_at.isoformat()}))
-                """.formatted(userId));
+                """.formatted(user.id()));
         var persisted=json(result);
         String code=(String)persisted.get("code");
         var message=resend.await((String)persisted.get("email"),"Tu código de verificación",1);
@@ -1003,9 +1007,24 @@ class AccountUserSystem {
         String expiry=java.time.OffsetDateTime.parse((String)persisted.get("expiresAt")).atZoneSameInstant(java.time.ZoneId.of("America/Lima"))
             .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss VV"));
         assertTrue(message.path("html").asString().contains(expiry),"Email must contain the actual persisted expiry");
-        send(http, base + "/auth/users/" + userId + "/verify?code=" + code, "PATCH", null, null, null, 204);
-        // Idempotent activation must not produce another welcome event.
-        send(http, base + "/auth/users/" + userId + "/verify?code=" + code, "PATCH", null, null, null, 204);
+        return verifyRegistration(http, base, user, code);
+    }
+
+    private static Token verifyRegistration(HttpClient http, String base, UserData user, String code) throws Exception {
+        assertFalse(user.registered().containsKey("access_token"));
+        assertEquals("inactive", user.registered().get("status"));
+        String context = (String) user.registered().get("registration_token");
+        assertNotNull(context, "Registration must return the temporary context");
+        send(http, base + "/users/me", "GET", context, null, null, 401);
+        String url = base + "/auth/users/" + user.id() + "/verify";
+        byte[] body = new tools.jackson.databind.ObjectMapper().writeValueAsBytes(Map.of(
+                "code", code, "registration_token", context, "mac_id", user.mac()));
+        var response = send(http, url, "PATCH", null, body, "application/json", 200);
+        var session = json(response.body());
+        assertEquals("bearer", session.get("token_type"));
+        var replay = send(http, url, "PATCH", null, body, "application/json", 409);
+        assertFalse(json(replay.body()).containsKey("access_token"));
+        return new Token((String) session.get("access_token"), (String) session.get("accountProvisioningStatus"));
     }
 
     private static String pythonSecret(Map<String,String> env,String script)throws Exception {

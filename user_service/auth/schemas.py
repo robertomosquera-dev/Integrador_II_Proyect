@@ -71,5 +71,15 @@ class UserLoginResponse(LoginResponse):
     accountProvisioningStatus: Literal['READY', 'PENDING']
 
 
+class RegistrationActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(pattern=r"^[0-9]{5}$", repr=False)
+    registration_token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)
+    mac_id: str = Field(min_length=1, max_length=50)
+
+
 class RegistrationResponse(UserResponse):
+    registration_token: str = Field(repr=False)
+    registration_expires_at: datetime
     accountProvisioningStatus: Literal['READY', 'PENDING']

@@ -15,6 +15,13 @@ def test_gateway_document_has_one_shared_bearer_scheme_and_preserves_multipart(m
         registration = schema["paths"]["/auth/register/user"]["post"]
         assert "multipart/form-data" in registration["requestBody"]["content"]
         assert not registration.get("security")
+        activation = schema["paths"]["/auth/users/{user_id}/verify"]["patch"]
+        assert not activation.get("security")
+        assert "application/json" in activation["requestBody"]["content"]
+        assert activation["responses"]["200"]["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/UserLoginResponse"
+        }
+        assert "204" in activation["responses"]
         assert not schema["paths"]["/auth/login/credentials/user"]["post"].get("security")
     finally:
         app.openapi_schema = previous

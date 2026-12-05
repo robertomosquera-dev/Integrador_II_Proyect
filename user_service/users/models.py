@@ -126,6 +126,10 @@ class UserEntity(Base):
 
     mac_address:Mapped[str] = mapped_column(String(50),nullable=False)
 
+    registration_context_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    registration_context_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     embedding : Mapped[list[float]] = mapped_column(
         ARRAY(REAL),
         nullable=False

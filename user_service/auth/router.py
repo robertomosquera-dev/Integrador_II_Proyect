@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from cache import get_redis, set_cache, list_user_sessions, revoke_user_session, login_locked, login_failed, login_succeeded
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from fastapi.responses import JSONResponse
@@ -24,7 +24,8 @@ from security.keys import load_public_key
 from security.tokens import ALGORITHM, verify_access_token
 from users.schemas import UserRequest, UserResponse
 from users.dependencies import get_user_service
-from users.service import UserService
+from users.models import UserEntity
+from users.service import UserService, start_registration_context
 from .dependencies import get_auth_service, get_device_change_service
 from .exceptions import AuthenticationError
 from .schemas import AdminLoginRequest, JWKSResponse, LoginResponse, PublicJWK, UserLoginRequest, SessionJWT
@@ -32,7 +33,7 @@ from .service import AuthService
 from biometrics.liveness import MAX_BYTES, validate_size
 
 from .account_client import provision_account
-from .schemas import RegistrationResponse, UserLoginResponse
+from .schemas import RegistrationActivationRequest, RegistrationResponse, UserLoginResponse
 
 router = APIRouter(tags=["Autenticación"])
 jwks_router = APIRouter(tags=["Autenticación"])
@@ -108,6 +109,7 @@ def register_admin(
     status_code=status.HTTP_201_CREATED,
 )
 def register_user(
+    response: Response,
     request: Annotated[str, Form(description="Datos del usuario en JSON")],
     face: Annotated[bytes, File()],
     face_video: Annotated[UploadFile, File(description="MP4 H.264/MPEG-4, 1–10 s, máximo 10 MiB")],
@@ -122,29 +124,64 @@ def register_user(
         ) from exc
     video = _read_video(face_video)
     user = service.register_user(user_data, face, video)
+    response.headers["Cache-Control"] = "no-store"
     return complete_registration(service.user_repository.session, user)
 
 
 def complete_registration(session: Session, user: UserResponse) -> RegistrationResponse:
+    entity = session.get(UserEntity, user.id)
+    registration_token, expires_at = start_registration_context(entity)
     # El fallo remoto ocurre después del commit local; no hay transacción distribuida.
     session.commit()
     result = provision_account(user.id, f"{user.names} {user.surnames}", str(user.email))
-    return RegistrationResponse(**user.model_dump(), accountProvisioningStatus=result)
+    return RegistrationResponse(
+        **user.model_dump(), accountProvisioningStatus=result,
+        registration_token=registration_token, registration_expires_at=expires_at,
+    )
 
 
 @router.patch(
     "/users/{user_id}/verify",
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=UserLoginResponse,
+    responses={204: {"description": "Activación sin sesión con el parámetro de consulta legado"},
+               409: {"description": "Código o contexto inválido, o activación ya completada"}},
 )
-def verify_user(
-        user_id: UUID,
-        code:str,
-        service: UserServiceDep
-) -> None:
+async def verify_user(
+    user_id: UUID,
+    response: Response,
+    service: AuthServiceDep,
+    redis: Annotated[Redis, Depends(get_redis)],
+    request: RegistrationActivationRequest | None = None,
+    code: str | None = None,
+) -> UserLoginResponse | Response:
+    if request is None and code is None:
+        raise HTTPException(status_code=422, detail="Se requiere el contexto de registro o el código legado")
     try:
-        found = service.activate_user(user_id,code)
+        if request is None:
+            await run_in_threadpool(service.user_service.activate_user, user_id, code)
+            return Response(status_code=204)
+        token, email = await run_in_threadpool(service.activate_registration, user_id, request)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    payload = await store_user_session(redis, token)
+    await run_in_threadpool(service.user_repository.session.commit)
+    provisioning = await run_in_threadpool(provision_account, user_id, payload.names, email)
+    response.headers["Cache-Control"] = "no-store"
+    return UserLoginResponse(access_token=token, accountProvisioningStatus=provisioning)
+
+
+async def store_user_session(redis: Redis, token: str):
+    payload = verify_access_token(token)
+    session = SessionJWT(
+        user_id=payload.subject_id,
+        full_name=payload.names,
+        jti=payload.jti,
+        expires_at=datetime.fromtimestamp(payload.exp, timezone.utc),
+    )
+    await set_cache(redis, key=f"session-{payload.jti}", value=session.model_dump(mode="json"),
+                    ttl=max(1, payload.exp - int(time())))
+    return payload
 
 
 @router.post("/users/{user_id}/activation-code", status_code=status.HTTP_204_NO_CONTENT)
@@ -178,20 +215,7 @@ async def login_with_face(
         )
         if user_id and not await login_succeeded(redis, user_id):
             raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
-        payload = verify_access_token(token)
-        session = SessionJWT(
-            user_id=UUID(payload.sub),
-            full_name=payload.names,
-            jti=payload.jti,
-            expires_at=datetime.fromtimestamp(payload.exp, timezone.utc),
-        )
-        ttl = max(1, payload.exp - int(time()))
-        await set_cache(
-            redis,
-            key=f'session-{payload.jti}',
-            value=session.model_dump(mode="json"),
-            ttl=ttl
-        )
+        payload = await store_user_session(redis, token)
     except AuthenticationError as exc:
         if user_id:
             await login_failed(redis, user_id)
@@ -224,20 +248,7 @@ async def login_user_with_credentials(
             raise HTTPException(status_code=429, detail="Inicio de sesión bloqueado temporalmente")
         if isinstance(token, DeviceChangeRequired):
             return JSONResponse(status_code=202, content=token.model_dump(mode='json'))
-        payload = verify_access_token(token)
-        session = SessionJWT(
-            user_id=UUID(payload.sub),
-            full_name=payload.names,
-            jti=payload.jti,
-            expires_at=datetime.fromtimestamp(payload.exp, timezone.utc),
-        )
-        ttl = max(1, payload.exp - int(time()))
-        await set_cache(
-            redis,
-            key=f"session-{payload.jti}",
-            value=session.model_dump(mode="json"),
-            ttl=ttl,
-        )
+        payload = await store_user_session(redis, token)
     except AuthenticationError as exc:
         if user_id:
             await login_failed(redis, user_id)

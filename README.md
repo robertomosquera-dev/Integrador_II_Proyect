@@ -26,9 +26,9 @@ Es público y recibe `multipart/form-data` con tres campos obligatorios:
 | --- | --- | --- |
 | `request` | texto | JSON válido para `UserRequest` |
 | `face` | archivo | Fotografía del rostro, por ejemplo JPEG o PNG |
-| `face_video` | archivo | Video reservado para la futura prueba de vida |
+| `face_video` | archivo | Video MP4 para la prueba de vida, con los límites del contrato OpenAPI |
 
-`UserRequest` requiere `names`, `surnames`, `email`, `phone`, `mac_address`, `document` y `password`. `document_type` es opcional y toma `dni` por defecto. El servidor devuelve `201` con `UserResponse`: `id`, datos de la cuenta, `status`, `created_at` y `updated_at`. La respuesta no incluye contraseña ni embedding.
+`UserRequest` requiere `names`, `surnames`, `email`, `phone`, `mac_address`, `document` y `password`. `document_type` es opcional y toma `dni` por defecto. El servidor devuelve `201` con el `id`, estado `inactive`, datos públicos, `accountProvisioningStatus`, `registration_token` y `registration_expires_at`. Guarda el token temporal para completar el alta. Caduca a los 30 minutos y carece de acceso bancario.
 
 Ejemplo:
 
@@ -43,7 +43,21 @@ El registro decodifica la foto con OpenCV, reduce su lado mayor a 640 píxeles c
 
 Los modelos YuNet y SFace se cargan desde `user_service/biometrics/models/` al iniciar el servicio.
 
-**La prueba de vida del video todavía no está implementada.** `face_video` es obligatorio en el contrato HTTP, pero actualmente no se analiza. El flujo actual no acredita que la persona esté presente; no debe usarse como registro biométrico validado hasta completar esa comprobación. Los errores de decodificación o detección se lanzan como `ValueError` y actualmente el middleware los presenta como error HTTP 500 genérico.
+User Service ejecuta la prueba de vida del video antes de procesar la fotografía y crear la cuenta.
+
+### Activación e inicio de sesión
+
+Llama a `PATCH /api/user/auth/users/{userId}/verify` a través de Gateway con el código que llegó al correo, el token temporal de la respuesta de registro y el mismo identificador de dispositivo enviado en `mac_address`.
+
+```json
+{
+  "code": "12345",
+  "registration_token": "<token temporal devuelto al registrar>",
+  "mac_id": "dispositivo-1"
+}
+```
+
+El `200` devuelve `access_token`, `token_type` y el estado de aprovisionamiento vigente (`READY` o `PENDING`). Usa ese JWT directamente en `Authorization: Bearer …`. Completar el alta ya no requiere llamar al endpoint de login ni volver a introducir credenciales. El contexto y el código se consumen al activar. Si se pierde el contexto o la respuesta con la sesión, el flujo de recuperación sigue utilizando la activación legada con `?code=...` y el login existente.
 
 ### Registro de admin: `POST /auth/register/admin`
 
@@ -51,7 +65,7 @@ Requiere un token de un admin con el permiso `admins.create`. Recibe un JSON `Ad
 
 ### Inicio de sesión y claves públicas
 
-Los logins por credenciales son públicos y tienen contratos separados. `POST /auth/login/credentials/user` recibe `email`, `password` y `mac_id` en JSON; `mac_id` debe coincidir con el `mac_address` del registro. `POST /auth/login/credentials/admin` recibe solo `email` y `password`. Ambos devuelven `access_token` y `token_type: bearer`. El JWT incluye el identificador, tipo de principal y nombres de sus permisos. Los endpoints protegidos usan `Authorization: Bearer <token>` y verifican tipo de principal y permiso.
+Los logins por credenciales son públicos y tienen contratos separados. `POST /auth/login/credentials/user` recibe `document`, `password` y `mac_id` en JSON. Para abrir sesión, `mac_id` debe coincidir con el dispositivo asociado. `POST /auth/login/credentials/admin` recibe solo `email` y `password`. Los inicios de sesión correctos devuelven `access_token` y `token_type: bearer`. El JWT incluye el identificador, tipo de principal y nombres de sus permisos. Los endpoints protegidos usan `Authorization: Bearer <token>` y verifican tipo de principal y permiso.
 
 `GET /.well-known/jwks.json` es público y expone **solo la clave pública** RSA en JWKS (`kty`, `kid`, `use`, `alg`, `n`, `e`) para que otros servicios validen los JWT.
 
@@ -75,7 +89,7 @@ Coloca una fotografía de prueba con **un solo rostro visible** en `user_service
 Ejecuta desde `user_service/`:
 
 ```bash
-.venv/bin/python -m pytest -q test/test_register_user_integration.py test/test_auth_service.py
+.venv/bin/python -B -m pytest -q test/test_registration_session.py test/test_user_activation.py
 ```
 
-La fixture de `conftest.py` crea la base PostgreSQL `user_service_test` si no existe y crea sus tablas a partir de los modelos. La cuenta configurada debe poder crear bases de datos. Cada prueba revierte su sesión al terminar. La prueba con la foto real recorre HTTP, YuNet, SFace, servicio y persistencia; otras pruebas cubren permisos automáticos, imagen inválida, ausencia de rostro y varios rostros. La prueba de vida no está cubierta porque aún no existe.
+Prepara una base PostgreSQL aislada `user_service_test` con Alembic y los permisos base. Las pruebas locales revierten su sesión al terminar y usan la foto y el video de prueba autorizados. Las rutas de los archivos se pueden indicar con `ACCOUNT_E2E_FACE` y `ACCOUNT_E2E_LIVE_VIDEO`. El runner `./scripts/account-e2e.sh compose` comprueba el recorrido por Gateway y Account con Resend simulado.

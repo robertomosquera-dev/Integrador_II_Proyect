@@ -20,7 +20,7 @@ from users.service import UserService
 
 from .exceptions import AuthenticationError
 from .device_change import DeviceChangeService
-from .schemas import AdminLoginRequest, UserLoginRequest, DeviceChangeRequired
+from .schemas import AdminLoginRequest, UserLoginRequest, DeviceChangeRequired, RegistrationActivationRequest
 
 DUMMY_PASSWORD_HASH = hash_password("clave-ficticia-de-comprobacion")
 FACE_COSINE_THRESHOLD = 0.50
@@ -249,6 +249,12 @@ class AuthService:
             jti=jti,
             email=user.email,
         )
+
+    def activate_registration(self, user_id: UUID, request: RegistrationActivationRequest) -> tuple[str, str]:
+        user = self.user_service.activate_user(
+            user_id, request.code, registration_token=request.registration_token, mac_id=request.mac_id
+        )
+        return self._create_login_token(user, "user"), user.email
 
     def login_user(self, request: UserLoginRequest, jti: str) -> str | DeviceChangeRequired:
         entity = self.user_validate(

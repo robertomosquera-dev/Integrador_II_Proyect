@@ -47,7 +47,7 @@ print("Administrador creado.")
 '
 ```
 
-Entra en el panel con ese correo y contraseña. La lista estará vacía hasta registrar usuarios. Para probar el flujo manual abre Swagger, elige User Service, registra un usuario con material biométrico autorizado y un buzón propio, actívalo con el código recibido e inicia sesión. El panel permite seleccionar su producto para el abono de desarrollo. Con un segundo destino válido y un JWT de usuario, crea la transferencia mediante Transaction y consulta saldo y movimientos en Account. Notification utiliza Resend real en este arranque.
+Entra en el panel con ese correo y contraseña. La lista estará vacía hasta registrar usuarios. Para probar el flujo manual abre Swagger, elige User Service y registra un usuario con material biométrico autorizado y un buzón propio. En la verificación envía el código recibido, el `registration_token` de la respuesta de registro y el mismo dispositivo como `mac_id`. La activación devuelve el JWT de usuario para llamar a las APIs directamente. El panel permite seleccionar su producto para el abono de desarrollo. Con un segundo destino válido, crea la transferencia mediante Transaction y consulta saldo y movimientos en Account. Notification utiliza Resend real en este arranque.
 
 ## Parar y actualizar
 

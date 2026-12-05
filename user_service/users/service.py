@@ -9,8 +9,20 @@ from common.mapping import update_attributes
 from .states import validate_status_transition
 from permissions.service import PermissionService
 from security.passwords import hash_password
-import random
+import hashlib
 import secrets
+
+def _registration_digest(token: str, device: str) -> str:
+    return hashlib.sha256(f"{token}:{device}".encode()).hexdigest()
+
+
+def start_registration_context(user: UserEntity) -> tuple[str, datetime]:
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    user.registration_context_hash = _registration_digest(token, user.mac_address)
+    user.registration_context_expires_at = expires_at
+    return token, expires_at
+
 
 class UserService:
     def __init__(
@@ -49,7 +61,7 @@ class UserService:
 
         code = UserCode(
             user_id=saved_user.id,
-            code=str(random.randint(10000, 99999)),
+            code=str(secrets.randbelow(90000) + 10000),
             type=CodeType.VERIFIED,
             is_used=True
         )
@@ -65,37 +77,49 @@ class UserService:
 
         return UserResponse.model_validate(saved_user)
 
-    def activate_user(self, user_id: UUID,code:str) -> bool:
-        code = self.code_repository.find_by_code(user_id,code)
+    def _lock_user(self, user_id: UUID) -> UserEntity | None:
+        return self.repository.session.scalar(
+            select(UserEntity).where(UserEntity.id == user_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
 
-        if code is None:
+    def activate_user(
+        self, user_id: UUID, code: str, *, registration_token: str | None = None, mac_id: str | None = None
+    ) -> UserEntity:
+        user = self._lock_user(user_id)
+        challenge = self.code_repository.find_by_code(user_id, code)
+        if user is None or challenge is None or challenge.type != CodeType.VERIFIED:
             raise ValueError("No se encontro el codigo relacionado al usuario")
 
-        if code.expires_at <= datetime.now(timezone.utc):
-            raise ValueError("El codigo de verificacion a expirado")
+        now = datetime.now(timezone.utc)
+        if challenge.expires_at <= now:
+            raise ValueError("El código de verificación ha expirado")
 
-        user = self.repository.session.scalar(select(UserEntity).where(UserEntity.id == code.user_id).with_for_update())
-
-        if user is None:
-            raise ValueError("El usuario no existe")
-        if user.status == UserStatus.ACTIVE:
-            return True
-        if user.status != UserStatus.INACTIVE:
-            raise ValueError("No se puede activar un usuario bloqueado o suspendido")
+        if user.status == UserStatus.ACTIVE and registration_token is None:
+            return user  # Compatibilidad con la verificación que solo activa.
+        if user.status != UserStatus.INACTIVE or not challenge.is_used:
+            raise ValueError("La cuenta no está pendiente de activación")
+        if registration_token is not None and (
+            mac_id != user.mac_address
+            or user.registration_context_expires_at is None
+            or user.registration_context_expires_at <= now
+            or not secrets.compare_digest(
+                user.registration_context_hash or "", _registration_digest(registration_token, user.mac_address)
+            )
+        ):
+            raise ValueError("El contexto de registro no es válido o ha expirado")
 
         user.status = UserStatus.ACTIVE
-
-        code.is_used=False
-
+        user.registration_context_hash = None
+        user.registration_context_expires_at = None
+        challenge.is_used = False
         self.repository.save(user)
-
-        self.code_repository.save(code)
-        notification_events.activated(self.repository.session, user.id, code.id)
-
-        return True
+        self.code_repository.save(challenge)
+        notification_events.activated(self.repository.session, user.id, challenge.id)
+        return user
 
     def regenerate_activation_code(self, user_id: UUID) -> None:
-        user = self.repository.find_by_id(user_id)
+        user = self._lock_user(user_id)
         if user is None:
             raise ValueError("El usuario no existe")
         if user.status != UserStatus.INACTIVE:

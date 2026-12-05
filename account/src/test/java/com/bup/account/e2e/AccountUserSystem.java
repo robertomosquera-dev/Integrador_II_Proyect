@@ -89,10 +89,8 @@ class AccountUserSystem {
                 assertInitialProduct(source);
                 assertInitialProduct(destination);
                 assertEquals(first.id(), getJson(http, users + "/users/me", sender, 200).get("id"));
-                runAdminBrowser(Map.of("mode","admin-compose","gateway",gateway,"email",ADMIN_EMAIL,
-                        "password",ADMIN_PASSWORD,"target",first.id()),temp.resolve("browser.log"));
                 String operation = verifyRealtime(http, stack, gateway, sender, recipient, loginAdmin(http, users),
-                        first.id(), source, destination);
+                        first.id(), source, destination, temp.resolve("browser.log"));
                 assertTrue(resend.await(first.email(), "Transferencia completada", 1).path("html").asString().contains(operation));
                 assertEquals("1", stack.sql("transaction", "SELECT count(*) FROM transfer_request"));
                 assertEquals("2", stack.sql("account_service", "SELECT count(*) FROM accounts"));
@@ -123,7 +121,7 @@ class AccountUserSystem {
 
     private static String verifyRealtime(HttpClient http, ComposeStack stack, String gateway, String sender,
             String recipient, String admin, String owner, Map<String, Object> source,
-            Map<String, Object> destination) throws Exception {
+            Map<String, Object> destination, Path browserLog) throws Exception {
         String inbox = gateway + "/api/notification/notifications";
         String accounts = gateway + "/api/account";
         send(http, inbox + "/me", "GET", null, null, null, 401);
@@ -167,8 +165,8 @@ class AccountUserSystem {
             notices.connect(sender);
             notices.subscribe("/user/queue/notifications", "notices");
 
-            postJson(http, accounts + "/admin/products/" + source.get("id") + "/credit",
-                    admin, "{\"amount\":1000}", 200);
+            runAdminBrowser(Map.of("mode", "admin-compose", "gateway", gateway, "email", ADMIN_EMAIL,
+                    "password", ADMIN_PASSWORD, "target", owner, "productId", source.get("id")), browserLog);
             var funding = movement(debit, source.get("id"), "CREDIT");
             assertEquals(funding, movement(observed, source.get("id"), "CREDIT"));
             assertEquals(funding.get("operationId"), notice(notices).get("operationId"));

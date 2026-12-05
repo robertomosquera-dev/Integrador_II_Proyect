@@ -39,6 +39,37 @@ def exercise_admin(data, root, js, wait, request, phase):
         wait("return !!document.querySelector('[data-user-id=\"'+arguments[0]+'\"]')", data['target'])
         js("document.querySelector('[data-user-id=\"'+arguments[0]+'\"]').click()", data['target'])
         wait("return document.querySelector('#product')?.options.length>1")
+        phase('select product and wait for a real STOMP observe receipt')
+        js(r"""const NativeSocket=window.WebSocket;
+            window.WebSocket=class extends NativeSocket {
+              constructor(url, protocols) {
+                super(url, protocols);
+                this.addEventListener('message', ({data}) => {
+                  if (this.observeReceipt && data.startsWith('RECEIPT\n') &&
+                      data.includes('receipt-id:'+this.observeReceipt+'\n')) window.observingProduct=true;
+                  if (data.startsWith('MESSAGE\n')) {
+                    const movement=JSON.parse(data.slice(data.indexOf('\n\n')+2, -1)).data;
+                    if (movement?.operationType==='SANDBOX_CREDIT') window.liveCredit=movement;
+                  }
+                });
+              }
+              send(frame) {
+                if (frame.startsWith('SEND\n') && frame.includes('/app/admin/products/observe')) {
+                  this.observeReceipt=frame.match(/(?:^|\n)receipt:([^\n]+)/)?.[1];
+                }
+                super.send(frame);
+              }
+            };""")
+        assert select_product() == data['productId']
+        wait("return window.observingProduct===true")
+        phase('fund product through the panel and receive the committed movement in the browser')
+        fill('#amount', '1000')
+        js("window.confirm=()=>true")
+        submit('#credit-form')
+        feedback_contains('#credit-form .message', 'Abono confirmado')
+        wait("return window.liveCredit?.productId===arguments[0]", data['productId'])
+        wait("return document.querySelector('#selected-product').textContent.includes('1000.0000') && document.body.textContent.includes('SANDBOX_CREDIT')")
+        print('Admin browser: real STOMP subscription, sandbox credit and HTTP balance passed')
         return
     if data['mode']=='admin-disabled':
         phase('disabled login');login(data['email'],data['password']);wait("return !!document.querySelector('#workspace')")

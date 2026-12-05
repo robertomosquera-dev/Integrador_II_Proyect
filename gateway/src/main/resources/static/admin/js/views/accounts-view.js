@@ -68,7 +68,6 @@ export function accountsView(root, owner, id) {
     show(streamStatus, 'Conectando con los movimientos…');
     const current = { product, stream: snapshotStream(movementKey, renderHistory), stop: () => {} };
     watch = current;
-    void recover(current);
     current.stop = openRealtime({
       path: '/ws/account', token: getToken,
       destinations: ['/user/queue/admin-movements'],

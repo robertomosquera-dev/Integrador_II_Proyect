@@ -28,7 +28,7 @@ class AccountApplicationIT {
         databaseCleaner.clean();
         long migrations = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE success", Long.class);
-        assertThat(migrations).isEqualTo(6);
+        assertThat(migrations).isEqualTo(7);
         jdbc.update("""
                 INSERT INTO accounts (id, user_id, owner_full_name, status, opened_at, created_at, updated_at)
                 VALUES (?, ?, 'Titular Prueba', 'ACTIVE', now(), now(), now())

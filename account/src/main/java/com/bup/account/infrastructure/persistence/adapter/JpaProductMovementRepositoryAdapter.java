@@ -6,6 +6,8 @@ import com.bup.account.infrastructure.mapper.ProductMovementPersistenceMapper;
 import com.bup.account.infrastructure.persistence.entity.ProductMovementEntity;
 import com.bup.account.infrastructure.persistence.repository.SpringDataProductMovementRepository;
 import lombok.RequiredArgsConstructor;
+import com.bup.account.infrastructure.event.MovementOutbox;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
@@ -22,12 +24,16 @@ public class JpaProductMovementRepositoryAdapter implements ProductMovementRepos
     private final SpringDataProductMovementRepository repository;
 
     private final ProductMovementPersistenceMapper mapper;
+    private final MovementOutbox outbox;
 
     @Override
+    @Transactional
     public ProductMovement create(ProductMovement movement) {
         ProductMovementEntity entity = mapper.toEntity(movement);
         entity = repository.saveAndFlush(entity);
-        return mapper.toDomain(entity);
+        ProductMovement saved = mapper.toDomain(entity);
+        outbox.append(saved);
+        return saved;
     }
 
     @Override

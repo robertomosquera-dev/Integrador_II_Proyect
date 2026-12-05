@@ -89,7 +89,7 @@ class TransferConcurrencyFlowIT {
         assertThat(after.total()).isEqualByComparingTo("120.0000");
         assertThat(after.movements()).hasSize(2 + 2 * count); // Both funding entries remain.
         assertThat(after.executions()).hasSize(count);
-        assertThat(after.events()).hasSize(2 + count);
+        assertThat(after.events()).hasSize(4 + 3 * count);
         assertThat(after.events().stream().filter(e -> "TRANSFER_COMPLETED".equals(e.get("event_type"))))
                 .hasSize(count);
         ledger.assertLedger(after);

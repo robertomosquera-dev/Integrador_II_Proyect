@@ -28,6 +28,7 @@ public class KafkaAdminConfig {
     public KafkaAdmin.NewTopics topics() {
         return new KafkaAdmin.NewTopics(
                 TopicBuilder.name("account.status.changed").partitions(2).replicas(1).build(),
+                TopicBuilder.name("account.movements.created").partitions(2).replicas(1).build(),
                 TopicBuilder.name("transfer.events").partitions(2).replicas(1).build()
         );
     }

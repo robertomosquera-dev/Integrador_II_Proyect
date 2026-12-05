@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
 
@@ -75,7 +76,7 @@ class TransferFailureInjectionIT {
         assertThat(after.total()).isEqualByComparingTo(before.total());
         assertThat(after.movements(response.operationId())).hasSize(2);
         assertThat(after.executions()).hasSize(1);
-        assertThat(after.events()).hasSize(before.events().size() + 1);
+        assertThat(after.events()).hasSize(before.events().size() + 3);
         ledger.assertLedger(after);
     }
 
@@ -103,6 +104,11 @@ class TransferFailureInjectionIT {
                 call.callRealMethod();
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM account_movements WHERE operation_type = 'TRANSFER'",
                         Long.class)).isEqualTo(1);
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM account_event_outbox
+                        WHERE event_type = 'PRODUCT_MOVEMENT_CREATED' AND published_at IS NULL
+                          AND payload->>'operationType' = 'TRANSFER'
+                        """, Long.class)).isEqualTo(1);
                 throw failure(stage, reached);
             }).when(movements).create(any());
             case AFTER_RESULT -> doAnswer(call -> {
@@ -116,7 +122,7 @@ class TransferFailureInjectionIT {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM account_event_outbox WHERE event_type = 'TRANSFER_COMPLETED'",
                         Long.class)).isEqualTo(1);
                 throw failure(stage, reached);
-            }).when(outbox).append(any(), anyString(), anyString(), anyString(), anyInt(), any(), any(), any());
+            }).when(outbox).append(any(), anyString(), anyString(), eq("TRANSFER_COMPLETED"), anyInt(), any(), any(), any());
         }
         return reached;
     }

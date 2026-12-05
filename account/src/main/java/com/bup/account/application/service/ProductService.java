@@ -183,10 +183,22 @@ public class ProductService implements CreateProductUseCase, GetProductsUseCase,
     @Override
     @Transactional(readOnly = true)
     public PageResponse<ProductMovementResponse> getProductHistory(UUID productId, int page, int size) {
+        findOwnedProduct(productId);
+        return productHistoryPage(productId, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ProductMovementResponse> getObservedProductHistory(UUID owner, UUID productId, int page, int size) {
+        var product = productRepositoryPort.findById(productId)
+                .filter(candidate -> owner.equals(candidate.getAccount().getUserId()))
+                .orElseThrow(() -> new IllegalArgumentException("Product not found for this owner"));
+        return productHistoryPage(product.getId(), page, size);
+    }
+
+    private PageResponse<ProductMovementResponse> productHistoryPage(UUID productId, int page, int size) {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("page must be >= 0 and size must be between 1 and 100");
         }
-        findOwnedProduct(productId);
         var movements = productMovementRepositoryPort.findByProductId(productId,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         return new PageResponse<>(productMovementDtoMapper.toResponseList(movements.getContent()),

@@ -50,7 +50,7 @@ class TransferConsistencyFlowIT {
         assertThat(after.movements()).hasSize(before.movements().size() + 2);
         assertThat(after.executions()).hasSize(1);
         assertThat(after.executions().getFirst().get("operation_id")).isEqualTo(response.operationId());
-        assertThat(after.events()).hasSize(before.events().size() + 1);
+        assertThat(after.events()).hasSize(before.events().size() + 3);
         ledger.assertLedger(after);
     }
 

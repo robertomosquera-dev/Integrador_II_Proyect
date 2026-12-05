@@ -10,6 +10,8 @@ import com.bup.account.support.database.DatabaseCleaner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -158,7 +161,10 @@ class TransferFlowIT {
                 .isEqualByComparingTo("70.0000");
         assertThat(productRepository.findById(destination).orElseThrow().getBalance())
                 .isEqualByComparingTo("30.0000");
-        assertThat(movementsForResponse(first)).hasSize(2);
+        assertThat(movementsForResponse(first)).hasSize(2)
+                .extracting(ProductMovementEntity::getDescription).containsOnlyNulls();
+        assertDescription(source, userA, operationId.toString(), null);
+        assertDescription(destination, userB, operationId.toString(), null);
         assertThat(movementRepository.count()).isEqualTo(3);
 
         mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
@@ -195,6 +201,47 @@ class TransferFlowIT {
         assertThat(movements.getFirst().getOperationType()).isEqualTo("SANDBOX_CREDIT");
         assertThat(movements.getFirst().getCounterpartyCip()).isNull();
         assertThat(movements.getFirst().getBalanceAfter()).isEqualByComparingTo(new BigDecimal("250.00"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void persistsDescriptionAndReturnsItForBothProducts(boolean sameOwner) throws Exception {
+        createAccount(userA);
+        UUID recipient = sameOwner ? userA : userB;
+        if (!sameOwner) createAccount(recipient);
+        UUID source = firstProductOf(userA);
+        UUID destination = sameOwner ? createProduct(userA, "CHECKING", "Cuenta principal") : firstProductOf(recipient);
+        fund(source, "100.0000");
+        String description = "  Pago del almuerzo  ";
+        var body = (tools.jackson.databind.node.ObjectNode) json.readTree(transferBody(source, destination, "30.00"));
+        body.put("description", description);
+
+        String response = mockMvc.perform(post("/transfers").with(com.bup.account.support.security.TestAuth.user(userA))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String operation = json.readTree(response).path("operationId").asString();
+        assertThat(movementsForResponse(response)).hasSize(2)
+                .extracting(ProductMovementEntity::getDescription).containsOnly(description);
+        assertDescription(source, userA, operation, description);
+        assertDescription(destination, recipient, operation, description);
+    }
+
+    private void assertDescription(UUID product, UUID user, String operation, String description) throws Exception {
+        var history = mockMvc.perform(get("/products/{id}/history", product)
+                        .with(com.bup.account.support.security.TestAuth.user(user)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var matchingRows = json.readTree(history).path("content").values().stream()
+                .filter(row -> operation.equals(row.path("operationId").asString()))
+                .toList();
+        var expected = json.valueToTree(description);
+        assertThat(matchingRows).hasSize(1);
+        assertThat(matchingRows.getFirst().get("description")).isEqualTo(expected);
+
+        var detail = mockMvc.perform(get("/products/{id}/movements/{operationId}", product, operation)
+                        .with(com.bup.account.support.security.TestAuth.user(user)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(detail).get("description")).isEqualTo(expected);
     }
 
     @Test

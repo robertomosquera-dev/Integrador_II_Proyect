@@ -36,6 +36,7 @@ class AccountUserSystem {
     private static final String ADMIN_EMAIL = "account-e2e-admin@example.com";
     private static final String ADMIN_PASSWORD = "E2eAdminPassword123!";
     private static final String USER_PASSWORD = "E2eUserPassword123!";
+    private static final String TRANSFER_DESCRIPTION = "Pago del almuerzo";
     private static final Pattern CARD = Pattern.compile("\\d{16}");
 
     @Test
@@ -680,8 +681,12 @@ class AccountUserSystem {
                         TestAuth.token(TestAuth.ADMIN, true), "{\"amount\":1000}", 200);
                 assertEquals("SANDBOX_CREDIT", movement(senderProbe, source.get("id"), "CREDIT").get("operationType"));
                 String operation = verifyTransferHttp(http, base, sender, recipient, source, dest);
-                assertEquals(operation, movement(senderProbe, source.get("id"), "DEBIT").get("operationId"));
-                assertEquals(operation, movement(recipientProbe, dest.get("id"), "CREDIT").get("operationId"));
+                var debit = movement(senderProbe, source.get("id"), "DEBIT");
+                var credit = movement(recipientProbe, dest.get("id"), "CREDIT");
+                for (var event : java.util.List.of(debit, credit)) {
+                    assertEquals(operation, event.get("operationId"));
+                    assertEquals(TRANSFER_DESCRIPTION, event.get("description"));
+                }
                 senderProbe.expectQuiet();
                 recipientProbe.expectQuiet();
             }
@@ -827,16 +832,18 @@ class AccountUserSystem {
         String accounts = gateway + "/api/account", transfers = gateway + "/api/transaction";
         String key = UUID.randomUUID().toString();
         String body = """
-                {"productAccountNumber":"%s","destinationCip":"%s","destinationAccountNumber":"%s","amount":250.00,"currency":"PEN"}
-                """.formatted(source.get("cardNumber"), destination.get("cip"), destination.get("cardNumber"));
+                {"productAccountNumber":"%s","destinationCip":"%s","destinationAccountNumber":"%s","amount":250.00,"currency":"PEN","description":"%s"}
+                """.formatted(source.get("cardNumber"), destination.get("cip"), destination.get("cardNumber"), TRANSFER_DESCRIPTION);
         var created = postTransfer(http, transfers, sender, key, body, 201);
         String operation = (String) created.get("operationId");
         assertNotNull(operation);
         assertEquals("COMPLETED", created.get("status"));
+        assertEquals(TRANSFER_DESCRIPTION, created.get("description"));
         assertEquals(created, getJson(http, transfers + "/transfers/" + created.get("transferId"), sender, 200));
         var beforeReplay = list(http, transfers + "/transfers/recipients/recent", sender, 200);
         assertEquals(created, postTransfer(http, transfers, sender, key, body, 200));
         postTransfer(http, transfers, sender, key, body.replace("250.00", "251.00"), 409);
+        postTransfer(http, transfers, sender, key, body.replace(TRANSFER_DESCRIPTION, "Otro concepto"), 409);
         assertSummary(getJson(http, accounts + "/accounts/me/summary", sender, 200), "750.00");
         assertSummary(getJson(http, accounts + "/accounts/me/summary", recipient, 200), "250.00");
         assertHistoryAndDetail(http, accounts, sender, (String) source.get("id"), operation, "DEBIT");
@@ -1304,11 +1311,15 @@ class AccountUserSystem {
         Map<String, Object> page = getJson(http, base + "/products/" + productId + "/history?page=0&size=20", bearer, 200);
         assertEquals(20, ((Number) page.get("size")).intValue());
         var content = (java.util.List<Map<String, Object>>) page.get("content");
-        Map<String, Object> movement = content.stream().filter(row -> operationId.equals(row.get("operationId"))).findFirst().orElseThrow();
+        var matches = content.stream().filter(row -> operationId.equals(row.get("operationId"))).toList();
+        assertEquals(1, matches.size());
+        Map<String, Object> movement = matches.getFirst();
         assertEquals(direction, movement.get("direction")); assertDecimal("250.0000", movement.get("amount"));
+        assertEquals(TRANSFER_DESCRIPTION, movement.get("description"));
         var detail = getJson(http, base + "/products/" + productId + "/movements/" + operationId, bearer, 200);
         assertEquals(operationId, detail.get("operationId")); assertEquals(direction, detail.get("direction"));
         assertDecimal("250.0000", detail.get("amount"));
+        assertEquals(TRANSFER_DESCRIPTION, detail.get("description"));
     }
 
     private static void assertInitialProduct(Map<String, Object> product) {

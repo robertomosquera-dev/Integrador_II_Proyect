@@ -77,7 +77,7 @@ class TransferControllerWebTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/transfers").header("Idempotency-Key", "transfer-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(new TransferRequest("bad", "bad", "bad", null))))
+                        .content(json.writeValueAsString(new TransferRequest("bad", "bad", "bad", null, null))))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(transfers);
     }

@@ -38,6 +38,7 @@ class TransferFlowIT {
     static final String SECOND_USER = TestAuth.token(UUID.randomUUID(), false);
     static final ConcurrentMap<String, UUID> executed = new ConcurrentHashMap<>();
     static final AtomicInteger calls = new AtomicInteger();
+    static final Queue<JsonNode> accountRequests = new ConcurrentLinkedQueue<>();
     static volatile String behavior;
     static volatile CountDownLatch entered, release;
     static HttpServer account;
@@ -60,8 +61,7 @@ class TransferFlowIT {
                                                         .getFirst("Authorization")));
                         String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
                         UUID.fromString(key);
-                        JsonNode request = JSON.readTree(exchange.getRequestBody());
-                        assertEquals(4, request.size());
+                        accountRequests.add(JSON.readTree(exchange.getRequestBody()));
                         String mode = behavior;
                         int status = 200;
                         String body;
@@ -110,6 +110,7 @@ class TransferFlowIT {
     void reset() {
         com.integrador.transaction.config.DatabaseCleanup.clear(db);
         executed.clear();
+        accountRequests.clear();
         calls.set(0);
         behavior = "ok";
         entered = new CountDownLatch(1);
@@ -175,6 +176,38 @@ class TransferFlowIT {
         assertEquals(200, send("/" + first.id(), "GET", null, null, USER).status);
         assertEquals(2, events());
         assertEquals(1, calls.get());
+    }
+
+    @Test
+    void forwardsPersistedDescriptionOnEveryExecutionAttempt() throws Exception {
+        String description = "  Pago del almuerzo  ";
+        behavior = "lost";
+        var pending = create(JSON.writeValueAsString(input("10.0", description)));
+        assertEquals(202, pending.status);
+        assertEquals(description, db.queryForObject("SELECT description FROM transfer_request", String.class));
+
+        behavior = "ok";
+        assertEquals(200, retry(pending).status);
+        var expected = JSON.readTree("""
+                {
+                  "productAccountNumber":"1111111111111111",
+                  "destinationCip":"33333333333333333333",
+                  "destinationAccountNumber":"2222222222222222",
+                  "amount":10.0000,
+                  "description":"  Pago del almuerzo  "
+                }
+                """);
+        assertEquals(List.of(expected, expected), List.copyOf(accountRequests));
+        assertEquals(1, executed.size());
+    }
+
+    @Test
+    void omittedDescriptionDoesNotPreventExecution() throws Exception {
+        var response = create(JSON.writeValueAsString(input("10.00", null)));
+        assertEquals(201, response.status);
+        assertTrue(accountRequests.element().path("description").isMissingNode()
+                || accountRequests.element().path("description").isNull());
+        assertTrue(response.data.path("description").isNull());
     }
 
     @Test

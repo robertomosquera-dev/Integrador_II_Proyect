@@ -9,10 +9,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
-import java.util.Map;
 import java.util.UUID;
 import java.util.Optional;
 
@@ -67,17 +67,12 @@ public class AccountClient {
     }
 
     public ExecutionResult execute(TransferView transfer, String bearer) {
-        String body =
-                mapper.writeValueAsString(
-                        Map.of(
-                                "productAccountNumber",
-                                transfer.productAccountNumber(),
-                                "destinationAccountNumber",
-                                transfer.destinationAccountNumber(),
-                                "destinationCip",
-                                transfer.destinationCip(),
-                                "amount",
-                                transfer.amount()));
+        String body = mapper.writeValueAsString(new AccountTransferRequest(
+                transfer.productAccountNumber(),
+                transfer.destinationAccountNumber(),
+                transfer.destinationCip(),
+                transfer.amount(),
+                transfer.description()));
         var request =
                 HttpRequest.newBuilder(transfers)
                         .timeout(timeout)
@@ -116,4 +111,7 @@ public class AccountClient {
         }
         return ExecutionResult.Unknown.INSTANCE;
     }
+
+    private record AccountTransferRequest(String productAccountNumber, String destinationAccountNumber,
+            String destinationCip, BigDecimal amount, String description) {}
 }

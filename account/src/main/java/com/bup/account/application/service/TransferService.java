@@ -128,10 +128,10 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
         UUID operationId = UUID.randomUUID();
 
         recordMovement(operationId, sourceId, MovementDirection.DEBIT, amount,
-                destination.getCip(), OPERATION_TYPE);
+                destination.getCip(), OPERATION_TYPE, request.description());
 
         recordMovement(operationId, destinationId, MovementDirection.CREDIT, amount,
-                source.getCip(), OPERATION_TYPE);
+                source.getCip(), OPERATION_TYPE, request.description());
 
         transferExecutionPort.complete(idempotencyKey, operationId);
 
@@ -190,7 +190,7 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
         }
 
         recordMovement(UUID.randomUUID(), productId, MovementDirection.CREDIT, amount, null,
-                SANDBOX_OPERATION_TYPE);
+                SANDBOX_OPERATION_TYPE, null);
 
         return productDtoMapper.toResponse(productRepositoryPort.findById(productId).orElseThrow());
     }
@@ -211,7 +211,8 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
                                 MovementDirection direction,
                                 BigDecimal amount,
                                 String counterpartyCip,
-                                String operationType) {
+                                String operationType,
+                                String description) {
 
         Product product = productRepositoryPort.findById(productId)
                 .orElseThrow(() -> new IllegalStateException("Product vanished mid-transfer: " + productId));
@@ -224,6 +225,7 @@ public class TransferService implements TransferMoneyUseCase, CreditProductUseCa
                 .amount(amount)
                 .balanceAfter(product.getBalance())
                 .counterpartyCip(counterpartyCip)
+                .description(description)
                 .build());
     }
 }

@@ -19,7 +19,7 @@ public final class TransferTestData {
 
     public static TransferRequest request(String sourceNumber, String destinationCip,
                                           String destinationNumber, String amount) {
-        return new TransferRequest(sourceNumber, destinationCip, destinationNumber, new BigDecimal(amount));
+        return new TransferRequest(sourceNumber, destinationCip, destinationNumber, new BigDecimal(amount), null);
     }
 
     public static CreditProductRequest creditRequest(String amount) {

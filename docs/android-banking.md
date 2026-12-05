@@ -127,7 +127,7 @@ Ejemplo de una página:
       "amount": 25.50,
       "balanceAfter": 250.00,
       "counterpartyCip": "00000012345678901234",
-      "description": "Transferencia recibida",
+      "description": "Pago del almuerzo",
       "createdAt": "2026-12-05T13:24:10"
     }
   ],
@@ -138,13 +138,15 @@ Ejemplo de una página:
 }
 ```
 
-En la UI, `DEBIT` indica salida y `CREDIT` entrada. Aplica el signo visual según `direction`. Toma `balanceAfter` como saldo registrado tras el movimiento. `counterpartyCip` y `description` pueden ser nulos. `operationType` es una cadena de respuesta. Los valores actuales incluyen `TRANSFER` y `SANDBOX_CREDIT` para financiación de pruebas.
+En la UI, `DEBIT` indica salida y `CREDIT` entrada. Aplica el signo visual según `direction`. Toma `balanceAfter` como saldo registrado tras el movimiento. `counterpartyCip` y `description` pueden ser nulos. Lee `content[].description` como el concepto escrito por el emisor, tanto para el débito como para el crédito. Usa `direction` y `operationType` para las etiquetas de la interfaz. `operationType` es una cadena de respuesta. Los valores actuales incluyen `TRANSFER` y `SANDBOX_CREDIT` para financiación de pruebas.
 
 ### Abrir el detalle
 
 **`GET /api/account/products/{productId}/movements/{operationId}`** · `users.read` · `200 ProductMovementDetailResponse`
 
 Devuelve los campos de la fila y agrega `productId` y `currency`. Usa el UUID del producto seleccionado y el **`operationId`** de la fila. Un `transferId` identifica la solicitud de Transaction y se consulta en `GET /api/transaction/transfers/{transferId}`. Una transferencia entre dos productos propios produce un débito en uno y un crédito en el otro con el mismo `operationId`. Si la UI reúne movimientos de varios productos, puede conservar ambas filas identificándolas por el `id` del movimiento.
+
+El detalle devuelve el concepto en `description`. Trata `null` como ausencia de concepto, incluidos movimientos anteriores a su conservación en Account.
 
 ## 6. Historial de estados de la cuenta
 

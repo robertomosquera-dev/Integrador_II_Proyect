@@ -207,7 +207,7 @@ Todas las rutas se llaman con JWT de usuario. Los GET requieren `users.read`. Lo
 }
 ```
 
-`productAccountNumber` es el `cardNumber` del producto propio. `destinationAccountNumber` es el número de 16 dígitos devuelto por la consulta del destino y debe ser distinto del origen. El CIP tiene 20 dígitos. `amount` debe ser positivo, con hasta 15 enteros y 4 decimales. `description` es opcional, de hasta 140 caracteres. Envía únicamente los campos de `TransferInput`.
+`productAccountNumber` es el `cardNumber` del producto propio. `destinationAccountNumber` es el número de 16 dígitos devuelto por la consulta del destino y debe ser distinto del origen. El CIP tiene 20 dígitos. `amount` debe ser positivo, con hasta 15 enteros y 4 decimales. `description` es el concepto opcional, de hasta 140 caracteres. Se conserva tal como se envía y se devuelve en `content[].description` del historial, en `description` del detalle y en `data.description` del evento STOMP del movimiento. Envía únicamente los campos de `TransferInput`.
 
 | HTTP | Contrato | Acción en la app |
 |---|---|---|

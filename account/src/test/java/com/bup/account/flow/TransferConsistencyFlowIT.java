@@ -73,11 +73,11 @@ class TransferConsistencyFlowIT {
         var committed = ledger.snapshot();
         TransferRequest changed = switch (change) {
             case "source" -> new TransferRequest(ledger.destination().number(), original.destinationCip(),
-                    original.destinationAccountNumber(), original.amount());
+                    original.destinationAccountNumber(), original.amount(), original.description());
             case "destinationCip" -> new TransferRequest(original.productAccountNumber(), ledger.source().cip(),
-                    original.destinationAccountNumber(), original.amount());
+                    original.destinationAccountNumber(), original.amount(), original.description());
             case "destinationNumber" -> new TransferRequest(original.productAccountNumber(), original.destinationCip(),
-                    ledger.source().number(), original.amount());
+                    ledger.source().number(), original.amount(), original.description());
             case "amount" -> ledger.request("11.00");
             default -> original;
         };
